@@ -15,14 +15,13 @@ from typing import NamedTuple
 import numpy as np
 import pypulseqpp as pp
 from pulserver.design import (
-    Dropdown,
-    DropdownFloat,
+    Choice,
     Evaluation,
+    Float,
     GradLayout,
+    Int,
     RfLayout,
     SequencePlugin,
-    TypeInFloat,
-    TypeInInt,
 )
 from pulserver.protocol import (
     ConfigKey,
@@ -52,8 +51,8 @@ class Fse3DShuffling(SequencePlugin):
         UIParam.IMAGING_MODE: ImagingMode.THREE_D,
         # Costed under the SAR burst limits, as a product 3D FSE asks to be.
         ConfigKey.ENABLE_SAR_BURST_MODE: 1,
-        UIParam.EXCITATION: Dropdown("excitation", Excitation, default=Excitation.SLAB),
-        UIParam.TE: DropdownFloat(
+        UIParam.EXCITATION: Choice("excitation", Excitation, default=Excitation.SLAB),
+        UIParam.TE: Float(
             "busse_effective_te",
             default=TEPreset.MINIMUM,
             unit="ms",
@@ -62,7 +61,7 @@ class Fse3DShuffling(SequencePlugin):
             range_max=500.0,
             presets={TEPreset.MINIMUM: None},
         ),
-        UIParam.TR: DropdownFloat(
+        UIParam.TR: Float(
             "tr",
             default=1800.0,
             unit="ms",
@@ -71,15 +70,15 @@ class Fse3DShuffling(SequencePlugin):
             range_max=10000.0,
             presets={TRPreset.MINIMUM: None},
         ),
-        UIParam.ETL: TypeInInt("etl", default=45, range_min=1, range_max=256),
-        UIParam.BANDWIDTH: TypeInFloat(
+        UIParam.ETL: Int("etl", default=45, range_min=1, range_max=256),
+        UIParam.BANDWIDTH: Float(
             "readout_bandwidth_hz",
             default=250000.0,
             unit="Hz",
             range_min=1e3,
             range_max=1e6,
         ),
-        UIParam.FOV: TypeInFloat(
+        UIParam.FOV: Float(
             "fov_x",
             default=160.0,
             unit="mm",
@@ -87,7 +86,7 @@ class Fse3DShuffling(SequencePlugin):
             range_min=50.0,
             range_max=500.0,
         ),
-        UIParam.PHASE_FOV: TypeInFloat(
+        UIParam.PHASE_FOV: Float(
             "fov_y",
             default=160.0,
             unit="mm",
@@ -95,14 +94,10 @@ class Fse3DShuffling(SequencePlugin):
             range_min=50.0,
             range_max=500.0,
         ),
-        UIParam.NX: TypeInInt(
-            "n_x", default=320, range_min=32, range_max=512, range_incr=2
-        ),
-        UIParam.NY: TypeInInt(
-            "n_y", default=240, range_min=32, range_max=512, range_incr=2
-        ),
-        UIParam.NSLICES: TypeInInt("n_z", default=240, range_min=4, range_max=256),
-        UIParam.SLICE_THICKNESS: TypeInFloat(
+        UIParam.NX: Int("n_x", default=320, range_min=32, range_max=512, range_incr=2),
+        UIParam.NY: Int("n_y", default=240, range_min=32, range_max=512, range_incr=2),
+        UIParam.NSLICES: Int("n_z", default=240, range_min=4, range_max=256),
+        UIParam.SLICE_THICKNESS: Float(
             "slice_thickness",
             default=160 / 240,
             unit="mm",
@@ -111,9 +106,9 @@ class Fse3DShuffling(SequencePlugin):
             range_max=20.0,
             range_incr=0.1,
         ),
-        UIParam.RY: TypeInInt("ry", default=1, range_min=1, range_max=4),
-        UIParam.RZ: TypeInInt("rz", default=1, range_min=1, range_max=4),
-        UserKey.USER0: TypeInInt(
+        UIParam.RY: Int("ry", default=1, range_min=1, range_max=4),
+        UIParam.RZ: Int("rz", default=1, range_min=1, range_max=4),
+        UserKey.USER0: Int(
             "n_dummy",
             default=-1,
             range_min=-1,
@@ -121,7 +116,7 @@ class Fse3DShuffling(SequencePlugin):
             automatic=-1,
             description="Dummy scans, -1 until steady state",
         ),
-        UserKey.USER1: TypeInFloat(
+        UserKey.USER1: Float(
             "partial_fourier_x",
             default=1.0,
             range_min=0.75,
@@ -129,7 +124,7 @@ class Fse3DShuffling(SequencePlugin):
             range_incr=0.01,
             description="Partial echo",
         ),
-        UserKey.USER2: TypeInFloat(
+        UserKey.USER2: Float(
             "partial_fourier_y",
             default=1.0,
             range_min=0.75,
@@ -137,7 +132,7 @@ class Fse3DShuffling(SequencePlugin):
             range_incr=0.01,
             description="Partial Fourier y",
         ),
-        UserKey.USER3: TypeInFloat(
+        UserKey.USER3: Float(
             "partial_fourier_z",
             default=1.0,
             range_min=0.75,
@@ -145,13 +140,13 @@ class Fse3DShuffling(SequencePlugin):
             range_incr=0.01,
             description="Partial Fourier z",
         ),
-        UserKey.USER4: TypeInInt(
+        UserKey.USER4: Int(
             "n_acs_y", default=24, range_min=0, range_max=128, description="ACS lines y"
         ),
-        UserKey.USER5: TypeInInt(
+        UserKey.USER5: Int(
             "n_acs_z", default=16, range_min=0, range_max=128, description="ACS lines z"
         ),
-        UserKey.USER6: TypeInFloat(
+        UserKey.USER6: Float(
             "readout_oversampling",
             default=2.0,
             range_min=1.0,
@@ -159,7 +154,7 @@ class Fse3DShuffling(SequencePlugin):
             range_incr=0.1,
             description="Readout oversampling",
         ),
-        UserKey.USER7: TypeInFloat(
+        UserKey.USER7: Float(
             "esp",
             default=0.0,
             unit="ms",
@@ -168,19 +163,19 @@ class Fse3DShuffling(SequencePlugin):
             range_incr=0.01,
             description="Echo spacing, 0 the shortest",
         ),
-        UserKey.USER9: TypeInInt(
+        UserKey.USER9: Int(
             "caipi_shift",
             default=0,
             range_min=0,
             range_max=3,
             description="CAIPI shift",
         ),
-        UIParam.NEX: TypeInInt(range_min=1, range_max=16),
+        UIParam.NEX: Int(range_min=1, range_max=16),
         # Wave-CAIPI plays sinusoidal gradients on the phase- and
         # partition-encoding axes during each readout, the calibration region
         # acquired first without them; it adds their amplitude and cycles as
         # user entries.
-        UserKey.USER37: TypeInInt(
+        UserKey.USER37: Int(
             "wave",
             range_min=0,
             range_max=1,
@@ -188,14 +183,14 @@ class Fse3DShuffling(SequencePlugin):
             reload=True,
             description="Wave-CAIPI: 0 off, 1 on",
         ),
-        UIParam.FLIP: TypeInFloat(
+        UIParam.FLIP: Float(
             "busse_maximum_angle_deg",
             unit="deg",
             range_min=60.0,
             range_max=179.0,
             default=120.0,
         ),
-        UserKey.USER14: TypeInFloat(
+        UserKey.USER14: Float(
             "busse_minimum_angle_deg",
             default=25.0,
             unit="deg",
@@ -203,7 +198,7 @@ class Fse3DShuffling(SequencePlugin):
             range_max=90.0,
             description="Busse minimum flip",
         ),
-        UserKey.USER15: TypeInFloat(
+        UserKey.USER15: Float(
             "busse_centre_angle_deg",
             default=70.0,
             unit="deg",
@@ -211,14 +206,14 @@ class Fse3DShuffling(SequencePlugin):
             range_max=178.0,
             description="Busse centre flip",
         ),
-        UserKey.USER16: TypeInInt(
+        UserKey.USER16: Int(
             "busse_startup_echoes",
             default=6,
             range_min=0,
             range_max=32,
             description="Busse startup echoes",
         ),
-        UserKey.USER17: TypeInInt(
+        UserKey.USER17: Int(
             "busse_centre_echo",
             default=-1,
             range_min=-1,
@@ -228,7 +223,7 @@ class Fse3DShuffling(SequencePlugin):
         ),
         # User entry 18 is left free so that stored protocols keep their
         # indices.
-        UserKey.USER19: TypeInFloat(
+        UserKey.USER19: Float(
             "crusher_cycles",
             range_min=0.0,
             range_max=8.0,
@@ -240,7 +235,7 @@ class Fse3DShuffling(SequencePlugin):
     def protocol_entries(self, options):
         entries = dict(self.protocol)
         if options["wave"]:
-            entries[UserKey.USER10] = TypeInFloat(
+            entries[UserKey.USER10] = Float(
                 "wave_amplitude",
                 unit="mT/m",
                 scale=0.001,
@@ -250,7 +245,7 @@ class Fse3DShuffling(SequencePlugin):
                 default=6.0,
                 description="Wave amplitude",
             )
-            entries[UserKey.USER11] = TypeInInt(
+            entries[UserKey.USER11] = Int(
                 "wave_cycles",
                 range_min=1,
                 range_max=32,
