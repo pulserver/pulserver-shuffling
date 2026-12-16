@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pulserver-shuffling"
+version = "0.0.1"
+description = "Pulserver plugins for T2-shuffling 3D FSE and shuffled 3D MPRAGE"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Matteo Cencini" }]
+dependencies = ["pulserver", "pypulseqpp", "numpy"]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 88
+fix = false
+
+[tool.ruff.lint]
+select = ["A", "ARG", "B", "C4", "D", "E", "F", "I", "NPY", "PIE", "PTH", "Q", "RUF", "S", "SIM", "UP", "W", "YTT"]
+ignore = ["E501", "COM812", "D1"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "S101", "ARG"]
+"__init__.py" = ["D104", "F401"]
+# A scanner sequence declares its `protocol` as a class-level mapping.
+"sequences/**" = ["RUF012"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
