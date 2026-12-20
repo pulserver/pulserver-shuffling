@@ -1,0 +1,49 @@
+# Inter-train coherence in Wave FSE
+
+The virtual scanner's retention of transverse magnetization and higher-order longitudinal magnetization across trains explains most of the nominal 4 mm FSE CSF discrepancy. Replaying both states drops held-out coil residual from **1.785% to 0.382%** using the same anatomy, coils, sampling and trajectory. The 1 mm, 256-readout tissue-only replay also shows a carry effect. Fully resetting coherence at each train changes the CSF signature by **2.89% complex NRMSE** over its 36 imaging shots.
+
+## Nominal 4 mm BrainWeb control
+
+Replay the nominal `f0.seq` and `f0.pseg` cache from equilibrium across 69 excitations at 2.5 s TR. The first imaging shot has zero-based index 35. The NumPy isochromats use the cached RF centers, integrated flip angles, RF/receiver phases and scanner gradient shift counts. The existing scoped unsampled-startup-echo ablation is applied to `_shifted` before generating the event stream. Full carry matches the scanner's BlochSim EPG readout signatures to 5.91 × 10⁻⁶ relative complex L2 for CSF and better than 2.33 × 10⁻⁷ for both other tissues. The scanner's periodic shortcut emits the same 2,103 events here and produces identical EPG values.
+
+The four state-replay arms use the same event stream. At each excitation boundary, the transverse reset removes all transverse states. The longitudinal reset keeps spatially averaged Mz and drops its higher orders. The combined reset applies both. T₁ recovery continues through all gaps. The scanner echo weights are converted to the declared center sample for the independent Fourier encoding's T₂ decay, using the per-line offset. Scanner echo offsets range from −1.04 to +0.96 ms.
+
+| Temporal model | Held-out coil complex NRMSE | CSF echo-mean complex NRMSE to fitted signature |
+| --- | ---: | ---: |
+| Original independent spoiled fixed point | 1.785% | 6.648% |
+| Cached replay with both resets | 1.785% | 6.648% |
+| Cached replay with transverse reset | 1.039% | 3.692% |
+| Cached replay with higher-order longitudinal reset | 1.138% | 4.147% |
+| Cached replay with full carry | 0.382% | 0.305% |
+| Free fit of three complex tissue weights per echo | 0.303% | — |
+
+The reference signatures come from a complex fit to alternating coils with true tissue maps. Coil residuals use the other coils. Dividing the CSF signature difference by the original baseline norm, as in the residual audit, gives 7.09%. Here the table divides by the fitted signature's norm. The cached replay with both resets agrees with the baseline across all three tissue means to within 5.73 × 10⁻⁸ relative L2 after echo-time alignment. That controlled replacement separates the cross-train state from finite shot history, the RF/receiver phases and differences in echo timing.
+
+## 1 mm FSE tissue-only control
+
+This replay uses the serialized 8-cycle, 256 × 256 × 176, 256-readout fixture at nominal B₁ and zero off-resonance. It uses three dummy shots and 36 imaging shots at 3.2 s TR, with the same scoped startup-echo shift control. The two isochromat grids with 4,097 and 8,193 phases agree to 9.85 × 10⁻¹⁰ in maximum absolute signal. Phase RMS is weighted by the squared carry magnitude. Peak phase uses samples above 1% of the maximum carry magnitude of the tissue.
+
+| CSF signature compared with full carry | Complex NRMSE | Magnitude NRMSE | Phase RMS | Peak phase |
+| --- | ---: | ---: | ---: | ---: |
+| Both resets, all imaging shots | 2.886% | 2.781% | 0.445° | 2.772° |
+| Transverse reset, all imaging shots | 1.365% | 1.127% | 0.445° | 2.772° |
+| Both resets, first imaging shot | 3.359% | 3.359% | <0.001° | <0.001° |
+| Both resets, last imaging shot | 2.896% | 2.790% | 0.447° | 2.614° |
+| Original independent spoiled fixed point, all imaging shots | 2.886% | 2.781% | 0.445° | 2.772° |
+
+With both resets, the all-shot magnitude changes for gray and white matter are 0.077% and 0.041%. These are tissue signatures without a 1 mm acquisition or reconstruction calculation.
+
+The replay tests the simulator's coherence bookkeeping. At 4 mm, the nominal gradient moment from the last event to the next excitation ranges from 1.326 to 3.004 cycles across a voxel along readout, with varying phase-encode components. The 1 mm readout-axis range is 1.479 to 3.060 cycles across a voxel. The simulator represents these intervals as a single shift order in both fixtures. Any physical estimate of surviving coherence depends on the signed gradient moments and actual waveform, intravoxel field distribution, B₁, motion and diffusion. The two fixtures have identical RF phase from shot to shot. The controls supply no physical validation of a spoiling or carry model.
+
+## Reproduction
+
+Run from this directory using the pinned Wave Shuffling environment and put the directory containing `basis.py`, `profiles.py`, `interval_test.py` and `reconstruct.py` on `PYTHONPATH`. The inputs are read only. The first command requires the nominal 4 mm `out/` generated by the Wave Shuffling replay. The 1 mm command uses the `fixture8.seq` and adjacent `fixture8.pseg` from the 8-cycle build. Use `--sequence` for another fixture with the same number of acquired echoes.
+
+```bash
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+python fse_history.py --input-dir ../out --results-dir results
+python fse_clinical_history.py --sequence ../fseclinical/fixture8.seq \
+    --tissues ../out/object.npz --results-dir results
+```
+
+The JSON files contain fractional NRMSE values and phase metrics in degrees. The NPZ files contain the complex signal arrays for each replay arm.
