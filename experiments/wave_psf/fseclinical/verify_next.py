@@ -19,9 +19,14 @@ def run():
     np.testing.assert_allclose(
         U @ U.conj().T, base["U"] @ base["U"].conj().T, atol=5e-7
     )
-    for name in ["fullmid", "psf_nom", "psf_shape", "psf_refine"]:
-        if name == "psf_refine" and not Path(name + "/r2/early12.json").exists():
-            continue
+    bank = np.load("full/bank.npy").astype("D")
+    err = np.linalg.norm(bank - U @ (U.conj().T @ bank), axis=0) / np.linalg.norm(
+        bank, axis=0
+    )
+    np.testing.assert_allclose(
+        [max(err[:18]), max(err[18:])], [0.041738, 0.117005], atol=1e-5
+    )
+    for name in ["fullmid", "psf_nom", "psf_shape", "psf_refine", "psf_truth"]:
         d = arm(name)
         np.testing.assert_array_equal(base["axf"], d["axf"])
         np.testing.assert_array_equal(base["S"], d["S"])
@@ -68,6 +73,28 @@ def run():
                     corrected[:, i],
                     atol=1e-7,
                 )
+    final = np.load("psf_refine/results/train2.npz")["wave"]
+    update = read("volume_refined_cpu.json")
+    for i, k in enumerate(nom.T):
+        a, b = fits["psf_nom"]["shape"][i]["parameters"]
+        g, t = update["additional_fit"][i]["parameters"]
+        params = [a + g + a * g / 100, b + t]
+        np.testing.assert_allclose(params, update["psf_nom"]["shape"][i]["parameters"])
+        np.testing.assert_allclose(
+            k + response(k, "shape")(params), final[:, i], atol=1e-7
+        )
+        assert np.std((played - final)[:, i]) < 0.10
+    assert (
+        read("transfer_refined_cpu.json")["psf_nom"]["shape"]["complex_error_pct"] < 1.5
+    )
+    for folder in ("fullmid", "psf_truth"):
+        values = read(folder + "/central_cpu.json")
+        info = values["mode"]
+        h = np.array(info["gram_real"]) + 1j * np.array(info["gram_imag"])
+        np.testing.assert_allclose(h, h.conj().T, atol=2e-8)
+        np.testing.assert_allclose(np.linalg.eigvalsh(h), info["eigenvalues"])
+        for row in values["errors"].values():
+            assert np.all(np.diff(list(row.values())) >= 0) and max(row.values()) <= 100
     assert read("grid_check.json")["relative_point_error"] < 2e-6
     for n in (256, 360):
         root = Path("grid" + str(n))

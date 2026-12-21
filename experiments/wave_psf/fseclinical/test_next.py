@@ -4,12 +4,25 @@ import unittest
 
 import numpy as np
 
+from a40_parity import compare
 from grid_check import ft, synthesize
 from grid_data import common
 from psf_fit import fit, inj, spread
 
 
 class Controls(unittest.TestCase):
+    def test_parity_units_and_flags(self):
+        frames = ("2", "31", "48", "56", "64", "128")
+        ref = {"frames": {k: {"nrmse": 5, "contrast_recovery_pct": 93} for k in frames}}
+        gpu = {"frames": {k: {"nrmse": 0.05, "contrast_ratio": 0.93} for k in frames}}
+        self.assertTrue(all(v["passed"] for v in compare(ref, gpu).values()))
+        gpu["frames"]["2"]["nrmse"] += 0.003
+        gpu["frames"]["31"]["contrast_ratio"] += 0.02
+        self.assertFalse(any(v["passed"] for v in compare(ref, gpu).values()))
+        gpu["frames"]["31"]["contrast_ratio"] = np.nan
+        with self.assertRaises(ValueError):
+            compare(ref, gpu)
+
     def test_padding(self):
         # A low complex harmonic must have the same phase, amplitude and
         # coefficient norm before and after the common-band extraction.

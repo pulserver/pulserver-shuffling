@@ -77,4 +77,5 @@ def score(folder, steps):
 
 
 if __name__ == "__main__":
-    score(sys.argv[1], int(sys.argv[2]))
+    key = sys.argv[2]
+    score(sys.argv[1], key if key in ("true_12", "true_48") else int(key))

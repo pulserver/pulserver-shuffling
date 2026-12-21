@@ -15,21 +15,24 @@ bash a40_next.sh prepare 2>&1 | tee prepare.log
 bash a40_next.sh parity 2>&1 | tee parity.log
 ~~~
 
-Preparation verifies checksums, runs small solver and native prior tests, regenerates the data with frozen GRE calibration, checks sample values by direct Fourier summation and creates the 0.30 basis. The parity stage runs 12 ADMM updates for rank two with weights 0.20 and 0.30 and unweighted rank three. These use the same raw data and NLINV maps, native shifted BART LLR, one coil per batch and four CG steps per outer iteration.
+Preparation verifies checksums, runs small solver and native prior tests, regenerates the data with frozen GRE calibration, checks sample values by direct Fourier summation and creates the 0.30 basis. The support must match the CPU digest. We compare 131,312 complex samples with the cloud fixture at relative tolerance 5 × 10⁻⁶. The parity stage runs 12 ADMM updates for rank two with weights 0.20 and 0.30 and unweighted rank three. These use the same raw data and NLINV maps, native shifted BART LLR, one coil per batch and four CG steps per outer iteration.
 
-Inspect the GPU reports inside full, fullmid and fullthree. Stop if either adjoint or normal relative error exceeds 5 × 10⁻⁵, if any metric is nonfinite, or if the CPU and GPU data or masks differ. The solver enforces both operator tolerances. Investigate complex plane differences and random shifts before drawing conclusions. A provisional agreement check is a difference below 0.2 percentage points in each displayed frame NRMSE and below one percentage point in gray–white contrast recovery. The GPU driver stores fractions for these two metrics. The score files use percentages. These are engineering checks only.
+Inspect the GPU reports inside full, fullmid and fullthree. Stop if either adjoint or normal relative error exceeds 5 × 10⁻⁵, if any metric is nonfinite, or if the CPU and GPU data or masks differ. The solver enforces both operator tolerances. Investigate complex plane differences and random shifts before drawing conclusions. The script writes gpu_parity.json and checks for a difference below 0.2 percentage points in each displayed frame NRMSE and below one percentage point in gray–white contrast recovery. The GPU driver stores fractions for these two metrics. The score files use percentages. These are engineering checks only.
 
 ## After parity
 
 ~~~bash
 bash a40_next.sh convergence 2>&1 | tee convergence.log
 bash a40_next.sh psf 2>&1 | tee psf.log
+bash a40_next.sh stress 2>&1 | tee stress.log
 bash a40_next.sh grid 2>&1 | tee grid.log
 ~~~
 
 Each command starts separate processes in sequence. The convergence study runs 24 and 48 updates from zero. Compare their change with the 12-update gap between ranks and the provisional agreement limits above. Compare frame 31 at 285.2 ms and frame 48 at 428 ms separately from the four published TIs. The scoring pass computes all 256 TIs, regional errors and three orthogonal coefficient planes after GPU timing.
 
 The PSF study regenerates data with 14 and 8 µs delays and −4% and +4% gain changes in z and y. It fits the first coefficient on orthogonal central planes, using the nominal run for the zero-error control. It repeats the inversion with the first waveform estimate, fits the residual response on its new first coefficient, and reconstructs again. The fifth-harmonic estimate reached the search boundary in the CPU study. Set HARMONIC_CONTROL=1 to run that optional negative control. The default comparison finishes with the known injected trajectory. The latter is a simulation-only upper reference. CPU and GPU blind fits have distinct output directories.
+
+Run the stress stage after the PSF stage. It extends the exact stressed-trajectory solve with NLINV maps to 24 and 48 updates. It also runs both the original and stressed acquisitions with known simulated sensitivities at 12 and 48 updates. Compare these with the corresponding NLINV results from parity, convergence and psf. Use the same time and coefficient references. The true-map results have true_ in their filenames and are simulation-only checks. The complex gauge differs between known and estimated maps, so compare magnitudes. These tests help distinguish early stopping and map estimation from the remaining sampling and temporal-model effects.
 
 The grid study generates a separate matched pair with piecewise-constant 1 mm voxels in the two phase directions. It reconstructs the same data at 256 and 360 phase samples per axis and scores the common 256 bandwidth. Run the two grids at the same outer budget. To repeat with more steps use GPU_STEPS=24 or 48. The standalone command after initial preparation is GPU_STEPS=24 bash run_grid.sh gpu 360. Inspect the 256 result before interpreting 360. More unknowns, different physical LLR patch sizes and the penalty rule affect the comparison.
 

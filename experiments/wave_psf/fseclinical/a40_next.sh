@@ -18,15 +18,33 @@ case "${1:-help}" in
     python smoke_driver.py
     bash replay_cube.sh frozen
     bash prepare_mid.sh
+    python a40_parity.py fixture
     ;;
   parity)
     nvidia-smi
     python -m pip freeze > gpu_packages.txt
     for d in full fullmid fullthree; do arm "$d" 12; done
+    python a40_parity.py
     ;;
   convergence)
     for d in full fullmid fullthree; do
         for steps in 24 48; do arm "$d" "$steps"; done
+    done
+    ;;
+  stress)
+    test -f psf_truth/rx/gpu_12.json || { echo "Run the psf stage first" >&2; exit 2; }
+    for steps in 24 48; do arm psf_truth "$steps"; done
+    # Compare identical raw data and true trajectories with and without map estimation.
+    for d in fullmid psf_truth; do
+        for steps in 12 48; do
+            (
+                cd "$d"
+                python ../bench_rx.py --device "${DEVICE:-cuda:0}" --channels 32 --coils 16 --batch 1 \
+                    --rank 2 --steps "$steps" --prior shift --weight 2e-5 --solver admm --cg-steps 4 \
+                    --reuse-residual --maps true --save-coeff "rx/gpu_ctrue_${steps}.npy" --output "rx/gpu_true_${steps}.json"
+            )
+            python a40_scores.py "$d" "true_${steps}"
+        done
     done
     ;;
   grid)
@@ -46,5 +64,5 @@ case "${1:-help}" in
     # The harmonic fit hit a search bound under stress. Keep it as an optional negative control.
     if [[ ${HARMONIC_CONTROL:-0} == 1 ]]; then arm psf_tone_gpu 12; fi
     ;;
-  *) echo "Use prepare, parity, convergence, grid or psf" >&2; exit 2 ;;
+  *) echo "Use prepare, parity, convergence, grid, psf or stress" >&2; exit 2 ;;
 esac

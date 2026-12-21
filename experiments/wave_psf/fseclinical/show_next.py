@@ -142,6 +142,67 @@ def orthogonal():
     finish(fig, "Orthogonal")
 
 
+def residuals():
+    """Signed errors in common magnitude units at the same two early TIs."""
+    from matplotlib.cm import ScalarMappable
+    from matplotlib.colors import Normalize
+
+    arms = [arm(d) for d in ("fullmid", "psf_refine", "psf_truth")]
+    fig = plt.figure(figsize=(12.4, 12.9))
+    note(fig, 0.026, 0.974, "Wave MPRAGE    /    Where the error remains", 18, True)
+    note(
+        fig,
+        0.026,
+        0.944,
+        "BrainWeb   •   Signed magnitude difference relative to a fixed reference scale for each row",
+        11,
+        color=muted,
+    )
+    heads = [
+        "Reference",
+        "No perturbation",
+        "Stress, two fits",
+        "Stress, exact trajectory",
+    ]
+    xs = [0.226, 0.437, 0.648, 0.859]
+    for x, h in zip(xs, heads):
+        note(fig, x, 0.902, h, 11.5, True, True)
+    for y, j in zip([0.799, 0.589, 0.379, 0.169], [-2, 2, 31, 48]):
+        r = value(arms[0], j, True)
+        a = np.percentile(r, 99.9)
+        note(fig, 0.017, y, label(j), 11.5, True)
+        panel(fig, xs[0], y, 0.184, r, a * 1.03)
+        for x, d in zip(xs[1:], arms):
+            panel(
+                fig,
+                x,
+                y,
+                0.184,
+                (value(d, j) - r) / a * 100,
+                20,
+                cmap="RdBu_r",
+                vmin=-20,
+            )
+            note(fig, x, y - 0.101, f"{metric(d, j):.2f}%", 11, True, True, accent)
+    bar = fig.colorbar(
+        ScalarMappable(norm=Normalize(-20, 20), cmap="RdBu_r"),
+        cax=fig.add_axes([0.375, 0.045, 0.25, 0.009]),
+        orientation="horizontal",
+        ticks=[-20, -10, 0, 10, 20],
+    )
+    bar.ax.tick_params(labelsize=8, length=2)
+    bar.outline.set_visible(False)
+    note(
+        fig,
+        0.026,
+        0.013,
+        "Blue is low and red is high. Colors clip at ±20% of the reference slice’s 99.9th percentile. Labels give volume NRMSE.",
+        10,
+        color=muted,
+    )
+    finish(fig, "Residuals")
+
+
 def main():
     figure(
         "Basis",
@@ -163,6 +224,8 @@ def main():
             "The imposed gain changes were −4% in z and +4% in y. Delays were 14 and 8 µs. Each image solve used 12 ADMM updates.",
             True,
         )
+    if Path("psf_truth/r2/early12.json").exists():
+        residuals()
     if Path("grid360/grid_cpu.json").exists():
         figure(
             "Grid",
