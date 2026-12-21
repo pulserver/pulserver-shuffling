@@ -38,11 +38,18 @@ extern "C" int rx_lines(){return M;}
 constexpr float scl=1.0/std::sqrt(double(L)*N);
 static void *fx,*hx,*fy,*hy;
 extern "C" void init_rx(){
-    alignas(64) C a[L];
-    fx=fftwf_plan_dft_1d(N,a,a,-1,64);
-    hx=fftwf_plan_dft_1d(N,a,a,1,64);
-    fy=fftwf_plan_dft_2d(WAVE_NZ,256,a,a,-1,64);
-    hy=fftwf_plan_dft_2d(WAVE_NZ,256,a,a,1,64);
+    alignas(64) C a[L]{};
+    // The full 256 x 256 FFT is repeated thousands of times. Plan on a
+    // throwaway array before the first solve. Other fixtures keep ESTIMATE.
+#ifdef WAVE_MEASURE
+    constexpr unsigned plan_flags=0;
+#else
+    constexpr unsigned plan_flags=64;
+#endif
+    fx=fftwf_plan_dft_1d(N,a,a,-1,plan_flags);
+    hx=fftwf_plan_dft_1d(N,a,a,1,plan_flags);
+    fy=fftwf_plan_dft_2d(WAVE_NZ,256,a,a,-1,plan_flags);
+    hy=fftwf_plan_dft_2d(WAVE_NZ,256,a,a,1,plan_flags);
 }
 // 0 normal, 1 adjoint, 2 forward, 3 Fourier-mode normal. v and out are compact arrays on the support.
 extern "C" void rx(int mode,int nc,int threads,const int *bounds,const int *ix,const int *idx,

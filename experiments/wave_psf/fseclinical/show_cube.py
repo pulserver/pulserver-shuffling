@@ -8,9 +8,9 @@ import numpy as np
 from show_rx import accent, ink, muted, note, panel, plane, plt
 
 frames = [2, 31, 48, 56, 64, 128]
-arms = ["base", "weighted", "three", "full"]
-titles = ["Rank 2", "TI-weighted rank 2", "Rank 3", "Full coverage"]
-ranks = [2, 2, 3, 2]
+arms = ["base", "weighted", "three", "fullbase", "fullti", "full", "fullthree"]
+titles = ["Rank 2", "TI weighting", "Tissue weighting", "Rank 3"]
+ranks = [2, 2, 3, 2, 2, 2, 3]
 step12 = "shift_2_32_16_0_fit_admm_step12"
 
 
@@ -43,12 +43,12 @@ def error(d, j):
 
 def comp(data):
     fig = plt.figure(figsize=(13.2, 17.4))
-    note(fig, 0.03, 0.976, "Wave MPRAGE    /    Temporal basis comparison", 19, True)
+    note(fig, 0.03, 0.976, "Wave MPRAGE    /    256³ at 1 mm", 19, True)
     note(
         fig,
         0.03,
         0.949,
-        "BrainWeb at 1 mm   •   16 virtual coils   •   GRE NLINV   •   12 ADMM updates with shifted BART LLR",
+        "BrainWeb   •   80.0 s imaging + 1.976 s GRE   •   16 virtual coils   •   12 ADMM updates with shifted BART LLR",
         12,
         color=muted,
     )
@@ -57,7 +57,7 @@ def comp(data):
     for x, head, line in zip(
         cols,
         heads,
-        ["176 partitions", "26 trains", "26 trains", "26 trains", "29 trains  ·  256³"],
+        ["Simulation", "Standard SVD", "Rank 2", "Rank 2", "Standard SVD"],
     ):
         note(fig, x, 0.911, head, 12, True, True)
         note(fig, x, 0.893, line, 10, False, True, muted)
@@ -93,7 +93,7 @@ def comp(data):
         fig,
         0.026,
         0.038,
-        "Percentages give whole-volume magnitude NRMSE against each scan’s own reference. The first three reconstructions share data.",
+        "All four reconstructions use the same measurements, maps and image windows. Percentages give whole-volume magnitude NRMSE.",
         10,
         color=muted,
     )
@@ -101,7 +101,7 @@ def comp(data):
         fig,
         0.026,
         0.021,
-        "The last column uses a separate 256³ acquisition and reduces the weight of long-T₁ dictionary entries. Each row uses one tissue window.",
+        "TI weighting gives more weight to low-signal frames. Tissue weighting reduces the contribution of long-T₁ dictionary entries.",
         10,
         color=muted,
     )
@@ -109,14 +109,15 @@ def comp(data):
     plt.close(fig)
 
 
-def cube(d):
+def cube(d, name="tissue"):
+    variant = "Rank 3" if name == "rank3" else "Rank 2 with reduced long-T₁ weight"
     fig = plt.figure(figsize=(11.6, 18.3))
     note(fig, 0.03, 0.976, "Wave MPRAGE    /    256³ at 1 mm", 20, True)
     note(
         fig,
         0.03,
         0.95,
-        "BrainWeb   •   80.0 s imaging + 1.976 s GRE   •   29 trains   •   Rank 2 with reduced long-T₁ weight",
+        "BrainWeb   •   80.0 s imaging + 1.976 s GRE   •   29 trains   •   " + variant,
         11.5,
         color=muted,
     )
@@ -162,18 +163,20 @@ def cube(d):
         10.3,
         color=muted,
     )
-    fig.savefig("BrainWeb-Wave-256.png", dpi=174)
+    fig.savefig(f"BrainWeb-Wave-256-{name}-errors.png", dpi=174)
     plt.close(fig)
 
 
-def anatomy(d):
-    fig = plt.figure(figsize=(10.5, 23.1))
+def anatomy(d, name="tissue"):
+    variant = "Rank 3" if name == "rank3" else "Rank 2 with reduced long-T₁ weight"
+    rows = ([-1, -2, -3] if name == "rank3" else [-1, -2]) + frames
+    fig = plt.figure(figsize=(10.5, 23.1 * len(rows) / 8))
     note(fig, 0.025, 0.979, "Wave MPRAGE    /    Coefficients and contrasts", 17, True)
     note(
         fig,
         0.025,
         0.96,
-        "BrainWeb   •   256³ at 1 mm   •   32 channels compressed to 16   •   Shifted BART LLR with ADMM",
+        "BrainWeb   •   256³ at 1 mm   •   Shifted BART LLR with ADMM   •   " + variant,
         10.8,
         color=muted,
     )
@@ -181,7 +184,7 @@ def anatomy(d):
     for x, txt in zip(cols, ["Axial  ·  113", "Coronal  ·  125", "Sagittal  ·  129"]):
         note(fig, x, 0.936, txt, 11.5, True, True)
     ori = ["ax", "cor", "sag"]
-    for cy, j in zip(np.linspace(0.862, 0.085, 8), [-1, -2] + frames):
+    for cy, j in zip(np.linspace(0.862, 0.085, len(rows)), rows):
         note(fig, 0.024, cy + 0.008, label(j), 11.5, True)
         note(fig, 0.024, cy - 0.008, f"{error(d, j):.2f}%", 11, True, color=accent)
         high = np.percentile([item(d, j, k, True) for k in ori], 99.93) * 1.12
@@ -195,7 +198,7 @@ def anatomy(d):
         10,
         color=muted,
     )
-    fig.savefig("BrainWeb-Wave-256-planes.png", dpi=163)
+    fig.savefig(f"BrainWeb-Wave-256-{name}-planes.png", dpi=163)
     plt.close(fig)
 
 
@@ -235,7 +238,7 @@ def modes(data):
             fig,
             0.017,
             cy - 0.009,
-            "256³" if head == titles[-1] else "176 partitions",
+            "256³" if head in ("Rank 2", "Rank 3") else "Rank 2  ·  256³",
             9,
             color=muted,
         )
@@ -269,8 +272,9 @@ def modes(data):
 
 
 if __name__ == "__main__":
-    data = [load(name) for name in arms]
+    data = [load(name) for name in arms[3:]]
     comp(data)
-    cube(data[-1])
-    anatomy(data[-1])
+    for d, name in zip(data[-2:], ["tissue", "rank3"]):
+        cube(d, name)
+        anatomy(d, name)
     modes(data)

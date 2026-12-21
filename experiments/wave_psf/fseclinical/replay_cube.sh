@@ -29,6 +29,7 @@ case "$action" in
     python "$root/cube.py" measure
     python "$root/point_dft.py"
     python "$root/voxel_check.py"
+    (cd "$root" && bash link_cube.sh)
     ;;
   matched)
     export WAVE_NZ=176
@@ -71,19 +72,21 @@ PY
     m=7424
     extra=()
     case "$d" in
-      full) extra=(--reuse-residual) ;;
+      full|fullti|fullbase) extra=(--reuse-residual) ;;
+      fullthree) rank=3; extra=(--reuse-residual) ;;
       base|weighted|three)
         export WAVE_NZ=176
         n=1200
         m=6656
         if [[ $d == three ]];then rank=3;fi ;;
-      *) echo "Use full, base, weighted or three" >&2;exit 1 ;;
+      *) echo "Use full, fullbase, fullti, fullthree, base, weighted or three" >&2;exit 1 ;;
     esac
     cd "$d"
     opts=(--rank "$rank" --steps 12 --prior shift --weight 2e-5 --solver admm --cg-steps 4 "${extra[@]}")
     if [[ $action == cpu ]];then
         flag=()
         if [[ $rank == 2 ]];then flag=(-DRANK_TWO);fi
+        if [[ $WAVE_NZ == 256 ]]; then flag+=(-DWAVE_MEASURE);fi
         g++ -std=c++17 -O3 -march=native -ffast-math -fopenmp -fPIC -shared "${flag[@]}" -DMPRAGE \
             -DWAVE_NZ="$WAVE_NZ" -DWAVE_NX="$n" -DMPRAGE_LINES="$m" \
             "$root/rx_cpu.cpp" -o rx_cpu.so -l:libfftw3f.so.3

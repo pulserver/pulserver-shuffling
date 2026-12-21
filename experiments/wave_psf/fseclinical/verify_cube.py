@@ -15,13 +15,14 @@ def get(p):
 
 
 def run():
-    base = np.load("base/results/train2.npz")
+
     for nm, r in zip(arms, ranks):
         d = load(nm)
         a = Path(nm)
         tr = np.load(a / "results/train2.npz")
-        shots = 29 if nm == "full" else 26
-        assert tr["wave"].shape == ((1260 if nm == "full" else 1200), 2)
+        cube = nm.startswith("full")
+        shots = 29 if cube else 26
+        assert tr["wave"].shape == ((1260 if cube else 1200), 2)
         np.testing.assert_array_equal(tr["t"], np.tile(np.arange(256), shots))
         assert np.unique(tr["z"] * 256 + tr["y"]).size == shots * 256
         np.testing.assert_allclose(tr["tx"][128], 1.1, atol=2e-6)
@@ -30,12 +31,14 @@ def run():
         np.testing.assert_allclose(
             get(a / "results/mprage.json")["duration"], (shots + 3) * 2.5
         )
-        if nm != "full":
+        anchor = "full" if cube else "base"
+        base = np.load(anchor + "/results/train2.npz")
+        if nm != anchor:
             for key in base:
                 np.testing.assert_array_equal(base[key], tr[key])
-            np.testing.assert_array_equal(d["S"], load("base")["S"])
+            np.testing.assert_array_equal(d["S"], load(anchor)["S"])
         sol = get(a / f"r{r}" / "shift_2_32_16_0_fit_admm_solver.json")
-        assert sol["normal_calls"] == (48 if nm == "full" else 59)
+        assert sol["normal_calls"] == (48 if cube else 59)
         assert (
             sol["rank"] == r
             and sol["kind"] == "shift"
@@ -43,12 +46,24 @@ def run():
             and sol["cg"] == 4
         )
         np.testing.assert_allclose(sol["weight"], 2.0e-5)
-        if nm == "full":
+        if cube:
+            assert (
+                max(
+                    get(
+                        a / "rx" / ("checks.json" if r == 3 else "checks2.json")
+                    ).values()
+                )
+                < 2e-6
+            )
             assert sol["residual_drift_over_rhs"] < 5e-5
         u = d["U"]
         bank = np.load(a / "bank.npy")
         assert u.shape == (256, r) and bank.shape == (256, 30)
-        ref = tissue(bank, 0.2) if nm == "full" else fit(bank, r, nm == "weighted")[0]
+        ref = (
+            tissue(bank, 0.2)
+            if nm == "full"
+            else fit(bank, r, nm in ("weighted", "fullti"))[0]
+        )
         np.testing.assert_allclose(u @ u.conj().T, ref @ ref.conj().T, atol=5e-7)
         np.testing.assert_allclose(u.conj().T @ u, np.eye(r), atol=2e-6)
         for suf in ("c", "f"):

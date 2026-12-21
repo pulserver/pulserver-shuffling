@@ -106,7 +106,9 @@ def solve(
             )
             info["history"].append(record)
         print(tag, record, flush=True)
-        if i % (2 if solver == "admm" else 10) == 0 or i == steps:
+        if i == steps or (
+            i % (8 if reuse_residual else 2) == 0 if solver == "admm" else i % 10 == 0
+        ):
             np.save(f"{tag}_c{i}.npy", z)
             info["steps"][i] = dt
     if solver == "admm":

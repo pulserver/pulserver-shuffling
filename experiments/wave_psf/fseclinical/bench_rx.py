@@ -165,8 +165,16 @@ def run(a):
     ref = op.adjoint(fwd)
     stats["normal_relative"] = rel(normal, ref)
     del normal, ref
-    lhs = (fwd.conj() * y).sum(dtype=torch.complex128)
-    rhs = (b.conj() * b).sum(dtype=torch.complex128)
+
+    def dot(u, v):
+        # Reduce by coil or coefficient to avoid another full k-space allocation.
+        return sum(
+            (a.conj() * b).sum(dtype=torch.complex128)
+            for a, b in zip(u, v, strict=True)
+        )
+
+    lhs = dot(fwd, y)
+    rhs = dot(b, b)
     stats["adjoint_relative"] = float((lhs - rhs).abs() / rhs.abs())
     del fwd
     if not all(
@@ -211,7 +219,12 @@ def run(a):
     stats["normal_calls"] = calls
     stats["iterations_s"] = timer() - start
     if a.steps:
-        stats["data_residual"] = rel(op(x), y)
+        pred = op(x)
+        pred.sub_(y)
+        stats["data_residual"] = float(
+            torch.linalg.vector_norm(pred) / torch.linalg.vector_norm(y)
+        )
+        del pred
         t = timer()
         c = x.cpu().numpy()[:, mask]
         stats["return_and_pack_s"] = timer() - t

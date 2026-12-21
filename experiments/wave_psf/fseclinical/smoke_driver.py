@@ -69,6 +69,7 @@ def run():
             for solver, rank, prior, coils in [
                 ("admm", 2, "shift", 1),
                 ("admm", 2, "shift", 16),
+                ("admm", 3, "shift", 16),
                 ("fista", 3, "fixed", 1),
                 ("admm", 2, "wavelet", 1),
             ]:
@@ -86,6 +87,7 @@ def run():
                         steps=None,
                         cg_steps=4,
                         rho=None,
+                        reuse_residual=rank == 3 and coils == 16,
                         explicit=False,
                         repeat=0,
                         output="stats.json",
@@ -94,7 +96,7 @@ def run():
                 driver.run(args)
                 record = json.loads(Path(args.output).read_text())
                 assert (
-                    record["normal_calls"] == 39
+                    record["normal_calls"] == (32 if args.reuse_residual else 39)
                     and np.isfinite(record["coefficients_nrmse"]).all()
                 )
     finally:
