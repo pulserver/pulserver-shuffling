@@ -64,7 +64,7 @@ def _fft(x, axes):
     )
 
 
-def _fixture():
+def _fixture(k=None):
     n = 16
     z, y, x = np.mgrid[-8:8, -8:8, -8:8]
     truth = np.stack(
@@ -76,13 +76,16 @@ def _fixture():
     basis = np.array([[1, 1j], [1j, 1]]) / np.sqrt(2)
     # A one-line shift in the second sensitivity interleaves the missing y lines.
     maps = np.stack([np.ones_like(x), np.exp(2j * np.pi * y / n)]) / np.sqrt(2)
-    t = np.arange(24)
-    k = np.stack([7 * np.sin(t * np.pi / 6), 9 * np.cos(t * np.pi / 4)], -1)
+    if k is None:
+        t = np.arange(24)
+        k = np.stack([7 * np.sin(t * np.pi / 6), 9 * np.cos(t * np.pi / 4)], -1)
+    pad = (len(k) - n) // 2
     fov = (0.16, 0.144, 0.128)
     frames = np.einsum("tr,rzyx->tzyx", basis, truth)
     frames *= np.exp(-2j * np.pi * 0.43 * x * 0.008)
     spec = _fft(
-        np.pad(maps[:, None] * frames, ((0, 0), (0, 0), (0, 0), (0, 0), (4, 4))), (-1,)
+        np.pad(maps[:, None] * frames, ((0, 0), (0, 0), (0, 0), (0, 0), (pad, pad))),
+        (-1,),
     )
     spec *= np.exp(
         -2j * np.pi * (z[..., :1] * 0.010 * k[:, 0] + y[..., :1] * 0.009 * k[:, 1])
@@ -152,3 +155,41 @@ def test_nlinv_compression():
     torch.testing.assert_close(
         m.abs().square().sum(0), torch.ones_like(m[0].real), atol=2e-5, rtol=0
     )
+
+
+def test_blind_recovery_from_interleaved_samples():
+    # Simulate the delayed wave analytically. Neither the PSF nor the first
+    # coefficient used by the fitter comes from the ground truth.
+    def wave(t):
+        env = np.sin(np.pi * np.clip((t - 4) / 119, 0, 1)) ** 2
+        return env * np.stack(
+            (16 * np.sin(4 * np.pi * t / 128), 14 * np.cos(6 * np.pi * t / 128))
+        )
+
+    t = np.arange(128, dtype=float)
+    k = wave(t).T
+    played = np.stack([0.96 * wave(t - 2)[0], 1.04 * wave(t + 1)[1]]).T
+    truth, raw, maps, basis, _, fov, eco, par, lin = _fixture(played)
+    data, pos = pack_views(torch.tensor(raw, dtype=torch.complex64), eco, par, lin)
+    m = torch.tensor(maps, dtype=torch.complex64)
+
+    def solve(passes):
+        c, cal = reconstruct(
+            data,
+            m,
+            basis,
+            pos,
+            k,
+            fov,
+            readout_offset=0.43,
+            iterations=20,
+            calibration_passes=passes,
+        )
+        return np.linalg.norm(c.numpy() - truth) / np.linalg.norm(truth), cal
+
+    before, _ = solve(0)
+    after, cal = solve(2)
+    assert before > 0.2
+    assert after < 0.001
+    np.testing.assert_allclose(cal.scale, [0.96, 1.04], atol=0.001)
+    np.testing.assert_allclose(cal.delay, [2.0, -1.0], atol=0.01)
