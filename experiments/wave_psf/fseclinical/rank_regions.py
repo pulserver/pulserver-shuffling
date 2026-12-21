@@ -8,7 +8,7 @@ import numpy as np
 from scipy.ndimage import distance_transform_edt
 
 
-def run(name, source=None):
+def run(name, source=None, *, rank=2):
     mask = np.load("mask.npy")
     f = np.load("fields.npy", mmap_mode="r")[:, mask]
     csf = np.zeros_like(mask)
@@ -18,7 +18,7 @@ def run(name, source=None):
         "tissue_gt3mm": (distance > 3) & ((f[1] + f[2]) > 0.5),
         "fluid": f[0] > 0.8,
     }
-    r = Path("r2")
+    r = Path(f"r{rank}")
     c = np.load(source or r / f"{name}_c8.npy", mmap_mode="r")
     with np.load(r / f"{name}_planes.npz") as data:
         U, S = data["U"], data["S"]

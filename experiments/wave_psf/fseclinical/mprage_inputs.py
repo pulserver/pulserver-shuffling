@@ -18,17 +18,19 @@ def training_points():
     ] + [(t1, t2) for t1 in [3.5, 4.0, 4.5, 5.0] for t2 in [1.5, 2.0, 2.5]]
 
 
-def build(*, rz=8, shots=22):
+def build(*, rz=8, shots=22, cube=False):
     from pulserver_shuffling.apps.mprage3d_shuffling import mprage3d_shuffling
 
+    nz, nx = (256, 1260) if cube else (176, 1200)
+    opts = pp.Opts(max_slew=200, slew_unit="T/m/s") if cube else pp.Opts()
     s = mprage3d_shuffling(
-        pp.Opts(),
+        opts,
         n_x=256,
         n_y=256,
-        n_z=176,
+        n_z=nz,
         fov_x=0.256,
         fov_y=0.256,
-        fov_z=0.176,
+        fov_z=(nz * 0.001),
         ry=1,
         rz=rz,
         excitation="nonselective",
@@ -36,7 +38,7 @@ def build(*, rz=8, shots=22):
         n_acs_z=0,
         n_dummy=3,
         esp=0.0084,
-        readout_oversampling=1200 / 256,
+        readout_oversampling=nx / 256,
         readout_bandwidth_hz=250000.0,
         wave_amplitude=0.027,
         wave_cycles=5,
@@ -47,7 +49,7 @@ def build(*, rz=8, shots=22):
     assert s.check_timing()[0]
     p = Path("mp.seq")
     pp.io.write(s, p)
-    ir.convert(p, pp.Opts())
+    ir.convert(p, opts)
     s = pp.io.read(p)
     tab = SequenceTable.read(p)
     labels = s.evaluate_labels(evolution="adc")
@@ -59,14 +61,33 @@ def build(*, rz=8, shots=22):
     assert not np.any(labels.get("REF", 0))
     k = np.stack([tab.readout_k(j) for j in range(len(t))]).astype("d")
     k[:, 1] -= (y[:, None] - 128) / 0.256
-    k[:, 2] -= (z[:, None] - 88) / 0.176
-    k[:, 0] -= (np.arange(1200) - 600) / 1.200
+    k[:, 2] -= (z[:, None] - nz // 2) / (nz * 0.001)
+    k[:, 0] -= (np.arange(nx) - nx // 2) / (nx * 0.001)
     print(
         "motion", np.ptp(k, axis=0).max(1), np.ptp(k[:, 0]), k[:, 0].mean(), flush=True
     )
     assert np.ptp(k, axis=0).max() < 0.005 and np.ptp(k[:, 0]) < 0.005
     wave = k[:, [2, 1]].mean(0).T
     k0 = k[:, 0].mean()
+    if cube:
+        from check_grad import check
+        from wave_limits import inspect
+
+        assert s.check_timing()[0]
+        info = inspect(s, opts)
+        first = s.get_block(1).rf
+        assert first.use == "inversion"
+        info["inversion_center_s"] = float(first.delay + first.center)
+        derived = abs(np.diff(wave, axis=0)).max(0)[::-1] * 1000 / (4.0e-6 * opts.gamma)
+        info["integral"] = check(s, wave)
+        assert max(a["max_error"] for a in info["integral"]) < 1.0e-5
+        np.testing.assert_allclose(
+            [a["max_gradient"] for a in info["integral"]][::-1],
+            derived * opts.gamma / 1000,
+            rtol=1e-7,
+        )
+        info["adc_peak"] = derived.tolist()
+        Path("results/limits.json").write_text(json.dumps(info, indent=2))
     pulses, echoes, _start, tr = basis._train("mprage", s)
     flips, ph = np.array([basis._rotation(r) for _, r in pulses[1:]]).T
     tx = np.array([t for t, r in pulses[1:]])

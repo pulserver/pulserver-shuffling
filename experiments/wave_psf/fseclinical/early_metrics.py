@@ -17,8 +17,8 @@ def err(d, r):
     )
 
 
-def run(label=LABEL, step=8):
-    r = Path("r2")
+def run(label=LABEL, step=8, *, rank=2):
+    r = Path(f"r{rank}")
     c = np.load(r / f"{label}_c{step}.npy", mmap_mode="r")
     mask = np.load("mask.npy")
     f = np.load("fields.npy", mmap_mode="r")[:, mask]
@@ -28,7 +28,7 @@ def run(label=LABEL, step=8):
     fluid[mask] = f[0] >= 0.2
     far = (distance_transform_edt(~fluid)[mask] > 3) & (f[1] + f[2] > 0.5)
     groups = {"tissue": far, "fluid": f[0] > 0.8}
-    b = np.load("results/basis.npy")[:, :2]
+    b = np.load("results/basis.npy")[:, :rank]
     s = np.load("results/aligned.npz")["carry"].astype("F").mean(0)
     seq = np.load("results/train2.npz")
     coeff = b.conj().T @ s @ f
@@ -71,6 +71,9 @@ def run(label=LABEL, step=8):
             }
         row["contrast_recovery_pct"] = (
             100 * row["recovered"]["gm_minus_wm"] / row["reference"]["gm_minus_wm"]
+        )
+        row["contrast_projection_pct"] = (
+            100 * row["projected"]["gm_minus_wm"] / row["reference"]["gm_minus_wm"]
         )
         out["frames"][j] = row
     print(label, step, "coefficients", np.round(out["coefficients"], 2), flush=True)

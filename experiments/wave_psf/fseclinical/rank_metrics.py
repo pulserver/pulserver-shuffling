@@ -37,14 +37,18 @@ def edges(rec, ref, mask, inside):
         "boundary_ratio": np.sqrt(
             (sums[0, 0] / count[0]) / (sums[1:, 0].sum() / count[1:].sum())
         ),
-        "phase_to_internal_ratios": np.sqrt((sums[:,0] / count) / ((out[0]-sums[:,0])/(count.sum()-count))).tolist(),
+        "phase_to_internal_ratios": np.sqrt(
+            (sums[:, 0] / count) / ((out[0] - sums[:, 0]) / (count.sum() - count))
+        ).tolist(),
         "gradient_error_pct": 100 * np.sqrt(out[0] / out[2]),
         "gradient_norm_ratio": np.sqrt(out[1] / out[2]),
     }
 
 
-def score(name, source=None):
-    out = Path("r2")
+def score(name, source=None, *, rank=None):
+    if rank is None:
+        rank = 3 if name == "rank3" else 2
+    out = Path("r2" if name == "rank3" else f"r{rank}")
     out.mkdir(exist_ok=True)
     mask = np.load("mask.npy")
     fields = np.load("fields.npy", mmap_mode="r")[:, mask]
@@ -55,7 +59,7 @@ def score(name, source=None):
     times = (seq["adc"] if mp else seq["te"][6:]) * 1000
     frames = [0, 31, 63, 128, 255] if mp else [0, 23, 63, 127, 255]
     S = np.load("results/aligned.npz")["carry"].astype("F").mean(0)
-    U = np.load("results/basis.npy")[:, : 3 if name == "rank3" else 2]
+    U = np.load("results/basis.npy")[:, :rank]
     T = (U.conj().T @ S) @ fields
     c = (
         T
@@ -94,7 +98,7 @@ def score(name, source=None):
     ix[mask] = np.arange(mask.sum()) + 1
     save = {}
     for plane, v in [
-        ("ax", ix[72]),
+        ("ax", ix[mask.shape[0] // 2 - 16]),
         ("cor", ix[::-1, 124, :]),
         ("sag", ix[::-1, :, 128]),
     ]:

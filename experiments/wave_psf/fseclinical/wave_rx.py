@@ -16,14 +16,19 @@ class Wave:
         seq = self.seq = np.load("results/train2.npz")
         t, z, y = [seq[k] for k in ("t", "z", "y")]
         self.sign = 1 - 2 * ((z + y) % 2)
-        idx = ((z - 88) % 176) * 256 + (y - 128) % 256
+        idx = ((z - shape[0] // 2) % shape[0]) * 256 + (y - 128) % 256
         if not (
             t.shape == z.shape == y.shape == (len(t),) and np.unique(idx).size == len(t)
         ):
             raise ValueError("Expected distinct phase locations")
         self.N, self.M = len(seq["wave"]), len(t)
         self.lib = ct.CDLL("./rx_cpu.so")
-        if (self.N, self.M) != (self.lib.rx_readout(), self.lib.rx_lines()):
+        if not hasattr(self.lib, "rx_compact") or self.lib.rx_compact() != 1:
+            raise ValueError("Recompile rx_cpu.cpp for compact workspace storage")
+        if shape[0] != self.lib.rx_nz() or (self.N, self.M) != (
+            self.lib.rx_readout(),
+            self.lib.rx_lines(),
+        ):
             raise ValueError(
                 "Recompile rx_cpu.cpp for this sequence. Use -DMPRAGE for Wave MPRAGE."
             )
@@ -45,7 +50,7 @@ class Wave:
         ramp = np.exp(
             -2j * np.pi * seq["k0"] * 0.001 * np.where(h < self.N // 2, h, h - self.N)
         )
-        wave = phase(np.fft.ifftshift(seq["wave"], axes=0))
+        wave = phase(np.fft.ifftshift(seq["wave"], axes=0), shape[0])
         bounds = np.r_[0, np.cumsum(self.mask.sum(-1).ravel())]
         ix = (np.nonzero(self.mask)[2] - 128) % self.N
         self.nc, p = maps.shape
@@ -64,7 +69,9 @@ class Wave:
             * np.sum(abs(maps) ** 2, axis=0).max()
         )
         self.threads = int(os.getenv("RX_THREADS", "8"))
-        self.work = np.zeros((rank, 176, 256, self.N), "F")
+        self.work = np.zeros(
+            (rank, self.N, int(np.count_nonzero(np.diff(bounds)))), "F"
+        )
         self.lib.init_rx.restype = None
         self.lib.rx.restype = None
         self.lib.rx.argtypes = [ct.c_int] * 3 + [ct.c_void_p] * 11
@@ -91,14 +98,11 @@ class Wave:
         return y if mode == 2 else out
 
     def load(self, label):
-        return np.ascontiguousarray(
-            np.fft.ifftshift(
-                np.load(R / f"{label}_data.npy", mmap_mode="r")[: self.nc].transpose(
-                    0, 2, 1
-                ),
-                axes=1,
-            )
-        )
+        data = np.load(R / f"{label}_data.npy", mmap_mode="r")
+        out = np.empty((self.nc, self.N, self.M), "F")
+        for c in range(self.nc):
+            out[c] = np.fft.ifftshift(data[c].T, axes=0)
+        return out
 
 
 def check(rank=3, label=None):
@@ -123,11 +127,12 @@ def check(rank=3, label=None):
     d = op.load(label)
     lhs = np.vdot(y.astype("D"), d.astype("D"))
     rhs = np.vdot(a.astype("D"), op.apply(1, y=d).astype("D"))
+    del ref, d, b
     dot = abs(lhs - rhs) / abs(lhs)
     seq = op.seq
     t, z, w = [seq[k] for k in ("t", "z", "y")]
     f = np.zeros(shape, "F")
-    if op.N == 1200:
+    if op.N in (1200, 1260):
         from mp_physics import fourier as transform
     else:
         transform = fx
@@ -135,7 +140,9 @@ def check(rank=3, label=None):
     for j in range(rank):
         f[op.mask] = sm[0] * a[j]
         oracle += (
-            transform(f, seq["k0"], seq["wave"])[(z - 88) % 176, (w - 128) % 256]
+            transform(f, seq["k0"], seq["wave"])[
+                (z - shape[0] // 2) % shape[0], (w - 128) % 256
+            ]
             * op.U[t, j, None]
         )
     e = np.linalg.norm(oracle - np.fft.fftshift(y[0].T, axes=1)) / np.linalg.norm(

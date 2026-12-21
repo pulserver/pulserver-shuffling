@@ -62,6 +62,7 @@ def iterate(
     steps=None,
     cg_steps=CG_STEPS,
     weight=WEIGHT,
+    reuse_residual=False,
 ):
     """Yield (estimate, primal, normal calls, diagnostics). Consume before advancing.
 
@@ -117,8 +118,9 @@ def iterate(
         return
     u = clone(x)
     for i in range(steps):
-        r = b + rho * (z - u)
-        if i:
+        if not i or not reuse_residual:
+            r = b + rho * (z - u)
+        if i and not reuse_residual:
             r -= normal(x)
             r -= rho * x
             calls += 1
@@ -135,9 +137,18 @@ def iterate(
             p *= divide(rr, old)
             p += r
             del Ap
-        del p, r
+        del p
+        if not reuse_residual:
+            del r
         last = z
         z = prox(x + u, weight / rho)
         u += x - z
-        yield z, x, calls, {"previous": last, "cg_squared_ratio": divide(rr, initial)}
+        diag = {"previous": last, "cg_squared_ratio": divide(rr, initial)}
+        if reuse_residual:
+            # At fixed rho, only the RHS changes. CG already holds the
+            # residual of the old linear system evaluated at the next x.
+            r += rho * ((z - last) + (z - x))
+            if i == steps - 1:
+                diag.update(next_residual=r, dual=u)
+        yield z, x, calls, diag
         del last

@@ -35,6 +35,7 @@ def solve(
     rho=None,
     rank=2,
     prior="shift",
+    reuse_residual=False,
 ):
     steps = STEPS[solver] if steps is None else steps
     tag = f"{label}_{arm}"
@@ -86,6 +87,7 @@ def solve(
         steps=steps,
         cg_steps=cg_steps,
         weight=lam,
+        reuse_residual=reuse_residual,
     )
     for i, (z, x, calls, diag) in enumerate(stream, 1):
         dt = time.perf_counter() - t0
@@ -109,7 +111,16 @@ def solve(
             info["steps"][i] = dt
     if solver == "admm":
         np.save(f"{tag}_primal_c{steps}.npy", x)
-    resid = op.apply(2, x=z) - op.load(label)
+    if reuse_residual and solver == "admm":
+        exact = b + rho * (z - diag["dual"] - x) - op.apply(0, x=x)
+        info["residual_drift_over_rhs"] = float(
+            np.linalg.norm(exact - diag["next_residual"]) / np.linalg.norm(b)
+        )
+        info["extra_validation_calls"] = 1
+        print("Residual drift", info["residual_drift_over_rhs"], flush=True)
+        assert info["residual_drift_over_rhs"] < 5.0e-5
+    resid = op.apply(2, x=z)
+    resid -= op.load(label)
     info["residual_pct"] = float(100 * np.sqrt(inner(resid, resid) / max(y2, 1.0e-30)))
     info["normal_calls"] = calls
     tag.with_name(tag.name + "_solver.json").write_text(json.dumps(info, indent=2))
@@ -120,6 +131,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("label")
     p.add_argument("arms", nargs="*")
+    p.add_argument("--reuse-residual", action="store_true")
     options(p)
     add_options(p)
     a = configure(p.parse_args())
@@ -134,4 +146,5 @@ if __name__ == "__main__":
             rank=a.rank,
             prior=a.prior,
             lam=a.weight,
+            reuse_residual=a.reuse_residual,
         )

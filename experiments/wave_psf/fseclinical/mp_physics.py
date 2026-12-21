@@ -5,14 +5,15 @@ import time
 from pathlib import Path
 
 import numpy as np
-from receive import R, shape
 from scipy import fft
+
+from receive import R, shape
 from volume import phase
 
 D = Path("results")
 
 
-def evolution(seq, points, samples):
+def evolution(seq, points, samples, initial=None):
     t1, t2 = points.T
     tx = seq["tx"]
     te = seq["adc"] - tx
@@ -39,7 +40,7 @@ def evolution(seq, points, samples):
     z = 1 + (z.mean(1) - 1) * np.exp(-(tr - last) / t1)
     a, b = np.array(signals).transpose(1, 0, 2)
     history = []
-    mz = np.ones_like(t1)
+    mz = np.ones_like(t1) if initial is None else initial
     nshots, extra = divmod(len(seq["t"]), len(tx))
     assert extra == 0 and nshots > 0
     for i in range(nshots + 3):
@@ -49,12 +50,15 @@ def evolution(seq, points, samples):
     return np.array(history)
 
 
-def make():
+def make(initial=None):
     d = np.load(D / "signals.npz")
     seq = np.load(D / "train2.npz")
-    s = evolution(seq, d["points"], 1025)
-    delta = abs(s - evolution(seq, d["points"], 513)).max()
+    s = evolution(seq, d["points"], 1025, initial)
+    delta = abs(s - evolution(seq, d["points"], 513, initial)).max()
     assert delta < 1.0e-10
+    if initial is not None:
+        np.savez(D / "aligned.npz", carry=s)
+        return
     u = np.linalg.svd(
         d["bank"] / np.linalg.norm(d["bank"], axis=0), full_matrices=False
     )[0][:, :3].copy()
@@ -93,7 +97,7 @@ def fourier(img, k0, wave):
         axes=2,
     )
     v = np.ascontiguousarray(v.transpose(2, 0, 1))
-    v *= phase(wave)
+    v *= phase(wave, img.shape[0])
     v = fft.fftn(
         fft.ifftshift(v, axes=(1, 2)),
         axes=(1, 2),
@@ -106,7 +110,7 @@ def fourier(img, k0, wave):
 
 def measure(label="32_8_0"):
     seq = np.load(D / "train2.npz")
-    z, y = seq["z"] - 88, seq["y"] - 128
+    z, y = seq["z"] - shape[0] // 2, seq["y"] - 128
     n = len(seq["wave"])
     fields = np.load("fields.npy", mmap_mode="r")
     maps = np.load(R / f"{label}_true.npy", mmap_mode="r")

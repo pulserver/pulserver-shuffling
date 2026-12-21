@@ -204,6 +204,7 @@ def run(a):
             steps=a.steps,
             cg_steps=a.cg_steps,
             weight=a.weight,
+            reuse_residual=getattr(a, "reuse_residual", False),
         )
         for x, primal, calls, diag in stream:
             del primal, diag
@@ -221,6 +222,22 @@ def run(a):
             float(np.linalg.norm(abs(v) - abs(r)) / np.linalg.norm(r))
             for v, r in zip(c, target)
         ]
+        if "tx" in seq and len(seq["tx"]) == 256:
+            gm, wm = fields[1] > 0.95 * 0.86, fields[2] > 0.95 * 0.77
+            frames = {}
+
+            def contrast(v):
+                return float(v[gm].mean(dtype="d") - v[wm].mean(dtype="d"))
+
+            for j in (2, 31, 48, 56, 64, 128):
+                truth = abs(S[j] @ fields)
+                est = abs(U[j] @ c)
+                frames[j] = dict(
+                    ti_ms=float(seq["tx"][j] * 1000),
+                    nrmse=float(np.linalg.norm(est - truth) / np.linalg.norm(truth)),
+                    contrast_ratio=contrast(est) / contrast(truth),
+                )
+            stats["frames"] = frames
         ref_path = tag.with_name(tag.name + f"_c{a.steps}.npy")
         default_budget = a.steps == STEPS[a.solver]
         suffix = "" if default_budget else f"_step{a.steps}"
@@ -232,7 +249,7 @@ def run(a):
             sections = np.load(archive)
             errors = {}
             for key, plane in [
-                ("axc", packed[:, 72]),
+                ("axc", packed[:, shape[0] // 2 - 16]),
                 ("corc", packed[:, ::-1, 124, :]),
                 ("sagc", packed[:, ::-1, :, 128]),
             ]:
@@ -257,6 +274,7 @@ if __name__ == "__main__":
     p.add_argument("--maps", choices=["true", "fit"], default="fit")
     p.add_argument("--batch", type=int, default=1)
     p.add_argument("--explicit", action="store_true")
+    p.add_argument("--reuse-residual", action="store_true")
     options(p)
     add_options(p)
     p.add_argument("--repeat", type=int, default=3)

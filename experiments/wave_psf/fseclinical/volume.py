@@ -27,8 +27,8 @@ def modes():
     return list(zip(a, np.sqrt(w / w.sum()).astype("f")))
 
 
-def phase(k):
-    z = (np.arange(Z) - Z // 2) * 0.001
+def phase(k, nz=Z):
+    z = (np.arange(nz) - nz // 2) * 0.001
     y = (np.arange(Y) - Y // 2) * 0.001
     return (
         np.exp(-2j * np.pi * k[:, 0, None] * z).astype("F")[:, :, None]

@@ -40,14 +40,14 @@ def model_for(seq, pts, cls):
     )
 
 
-def dictionary(seq, pts, shots, dummies=3):
+def dictionary(seq, pts, shots, dummies=3, initial=1.0):
     model = model_for(seq, pts, Probe)
     # The signal and final Z0 are affine in initial Z0. Obtain both endpoints from the engine.
     zero, one = [
         np.asarray(model(repetitions=1, states=256, inv_efficiency=v)).T.conj()
         for v in (0.0, 1.0)
     ]
-    z = 1.0
+    z = initial
     keep = []
     for j in range(dummies + shots):
         state = zero + (one - zero) * z

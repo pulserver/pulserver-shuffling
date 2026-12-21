@@ -15,13 +15,21 @@ constexpr int K=2;
 #else
 constexpr int K=3;
 #endif
-constexpr int L=176*256;
+#ifndef WAVE_NZ
+#define WAVE_NZ 176
+#endif
+constexpr int L=WAVE_NZ*256;
+extern "C" int rx_nz(){return WAVE_NZ;}
+extern "C" int rx_compact(){return 1;}
 extern "C" int rx_rank(){return K;}
 #ifdef MPRAGE
 #ifndef MPRAGE_LINES
 #define MPRAGE_LINES 5632
 #endif
-constexpr int N=1200,M=MPRAGE_LINES;
+#ifndef WAVE_NX
+#define WAVE_NX 1200
+#endif
+constexpr int N=WAVE_NX,M=MPRAGE_LINES;
 #else
 constexpr int N=420,M=9216;
 #endif
@@ -33,8 +41,8 @@ extern "C" void init_rx(){
     alignas(64) C a[L];
     fx=fftwf_plan_dft_1d(N,a,a,-1,64);
     hx=fftwf_plan_dft_1d(N,a,a,1,64);
-    fy=fftwf_plan_dft_2d(176,256,a,a,-1,64);
-    hy=fftwf_plan_dft_2d(176,256,a,a,1,64);
+    fy=fftwf_plan_dft_2d(WAVE_NZ,256,a,a,-1,64);
+    hy=fftwf_plan_dft_2d(WAVE_NZ,256,a,a,1,64);
 }
 // 0 normal, 1 adjoint, 2 forward, 3 Fourier-mode normal. v and out are compact arrays on the support.
 extern "C" void rx(int mode,int nc,int threads,const int *bounds,const int *ix,const int *idx,
@@ -42,22 +50,33 @@ extern "C" void rx(int mode,int nc,int threads,const int *bounds,const int *ix,c
                    const C* v, C* data,C* out, C* work){
     const int P=bounds[L];
 
+    // Store only nonempty readout rows. The phase FFT still spans the full encoded FOV.
+    std::vector<int> active;
+    for(int l=0;l<L;l++) if(bounds[l]<bounds[l+1]) active.push_back(l);
+    const int A=active.size();
+    constexpr int tile=16;
     #pragma omp parallel num_threads(threads)
     {
-        alignas(64) C buf[K*L];
+        alignas(64) C buf[K*L], block[tile*N];
         for(int coil=0;coil<nc;coil++){
             auto s=maps+size_t(coil)*P;
             auto dat=data+size_t(coil)*M*N;
             if(mode!=1){
-                #pragma omp for schedule(static,32)
-                for(int l=0;l<L;l++){
-                    
+                #pragma omp for schedule(static)
+                for(int start=0;start<A;start+=tile){
+                    const int count=std::min(tile,A-start);
                     for(int j=0;j<K;j++){
-                        C *b=work+(j*L+l)*N;
-                        std::fill_n(b,N,C(0,0));
-                        for(int p=bounds[l];p<bounds[l+1];p++)
-                            b[ix[p]]=v[j*P+p]*s[p]*ramp[ix[p]];
-                        fftwf_execute_dft(fx,b,b);
+                        for(int r=0;r<count;r++){
+                            const int l=active[start+r];
+                            C *b=block+r*N;
+                            std::fill_n(b,N,C(0,0));
+                            for(int p=bounds[l];p<bounds[l+1];p++)
+                                b[ix[p]]=v[j*P+p]*s[p]*ramp[ix[p]];
+                            fftwf_execute_dft(fx,b,b);
+                        }
+                        auto a=work+j*A*N+start;
+                        for(int q=0;q<N;q++)for(int r=0;r<count;r++)
+                            a[q*A+r]=block[r*N+q];
                     }
                 }
             }
@@ -67,8 +86,9 @@ extern "C" void rx(int mode,int nc,int threads,const int *bounds,const int *ix,c
                 if(mode!=1){
                     for(int j=0;j<K;j++){
                         C *b=buf+j*L;
-                        auto a=work+j*L*N+q;
-                        for(int l=0;l<L;l++)b[l]=w[l]*a[l*N];
+                        auto a=work+(j*N+q)*A;
+                        std::fill_n(b,L,C(0,0));
+                        for(int r=0;r<A;r++)b[active[r]]=w[active[r]]*a[r];
                         fftwf_execute_dft(fy,b,b);
                     }
                 }
@@ -83,8 +103,8 @@ extern "C" void rx(int mode,int nc,int threads,const int *bounds,const int *ix,c
                     for(int j=0;j<K;j++){
                         C *b=buf+j*L;
                         fftwf_execute_dft(hy,b,b);
-                        auto a=work+j*L*N+q;
-                        for(int l=0;l<L;l++)a[l*N]=b[l]*std::conj(w[l])*(scl*scl);
+                        auto a=work+(j*N+q)*A;
+                        for(int r=0;r<A;r++)a[r]=b[active[r]]*std::conj(w[active[r]])*(scl*scl);
                     }
                     continue;
                 }
@@ -106,20 +126,26 @@ extern "C" void rx(int mode,int nc,int threads,const int *bounds,const int *ix,c
                         std::fill_n(b,L,C(0,0));
                         for(int i=0;i<M;i++)b[idx[i]]=line[i]*(scl*std::conj(u[j*M+i]));
                         fftwf_execute_dft(hy,b,b);
-                        auto a=work+j*L*N+q;
-                        for(int l=0;l<L;l++)a[l*N]=b[l]*std::conj(w[l]);
+                        auto a=work+(j*N+q)*A;
+                        for(int r=0;r<A;r++)a[r]=b[active[r]]*std::conj(w[active[r]]);
                     }
                 }
             }
             if(mode!=2){
-                #pragma omp for schedule(static,32)
-                for(int l=0;l<L;l++){
-                    if(bounds[l]==bounds[l+1])continue;
+                #pragma omp for schedule(static)
+                for(int start=0;start<A;start+=tile){
+                    const int count=std::min(tile,A-start);
                     for(int j=0;j<K;j++){
-                        C *b=work+(j*L+l)*N;
-                        fftwf_execute_dft(hx,b,b);
-                        for(int p=bounds[l];p<bounds[l+1];p++)
-                            out[j*P+p]+=b[ix[p]]*std::conj(s[p]*ramp[ix[p]]);
+                        auto a=work+j*A*N+start;
+                        for(int q=0;q<N;q++)for(int r=0;r<count;r++)
+                            block[r*N+q]=a[q*A+r];
+                        for(int r=0;r<count;r++){
+                            const int l=active[start+r];
+                            C *b=block+r*N;
+                            fftwf_execute_dft(hx,b,b);
+                            for(int p=bounds[l];p<bounds[l+1];p++)
+                                out[j*P+p]+=b[ix[p]]*std::conj(s[p]*ramp[ix[p]]);
+                        }
                     }
                 }
             }

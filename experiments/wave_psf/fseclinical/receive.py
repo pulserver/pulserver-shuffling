@@ -1,5 +1,6 @@
 """Circular loop arrays on a cylinder. Quasistatic field with RSS normalization."""
 
+import os
 import time
 from pathlib import Path
 
@@ -9,7 +10,11 @@ from scipy.special import ellipe, ellipk
 
 R = Path("rx")
 R.mkdir(exist_ok=True)
-shape = (176, 256, 256)
+
+# The cube driver sets this flag before importing fixture modules.
+shape = (int(os.environ.get("WAVE_NZ", "176")), 256, 256)
+if shape[0] not in (176, 256):
+    raise ValueError("Expected 176 or 256 partitions")
 
 
 def circular(x, y, z, a, angle, z0):
