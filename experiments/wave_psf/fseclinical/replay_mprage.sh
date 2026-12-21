@@ -33,8 +33,8 @@ PY
 esac
 g++ -std=c++17 -O3 -march=native -ffast-math -fopenmp -fPIC -shared -DMPRAGE ../rx_cpu.cpp -o rx_cpu.so -l:libfftw3f.so.3
 python ../wave_rx.py
-python ../solve_rx.py 32_8_0 fit
-python ../solve_rx.py 32_8_0 fit --solver fista
+python ../solve_rx.py 32_8_0 fit --rank 3 --prior fixed
+python ../solve_rx.py 32_8_0 fit --solver fista --rank 3 --prior fixed
 python ../compare_admm.py
 python ../regions_mp.py
 python ../show_admm.py

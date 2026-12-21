@@ -15,8 +15,8 @@ make(32)
 prepare(32,8)
 measure(32,8)
 PY
-python solve_rx.py 32_8_0 fit --solver fista
-python solve_rx.py 32_8_0 fit
+python solve_rx.py 32_8_0 fit --solver fista --rank 3 --prior fixed
+python solve_rx.py 32_8_0 fit --rank 3 --prior fixed
 python compare_admm.py
 python show_admm.py
 python verify_admm.py

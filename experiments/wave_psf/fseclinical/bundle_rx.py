@@ -25,7 +25,7 @@ The third coefficient has only 1.77% of the reference series norm. Its relative 
 All four comparison arms and the smaller-step ideal control ran on CPU. The archive includes the convergence snapshots in rx/history.csv, orthogonal complex planes, GRE calibration, figures and scripts. See BENCHMARK.md for reproduction and A40.md for a suggested GPU session. GPU and physical scanner performance are unmeasured.
 """
 p.write_text(s)
-files=[*Path().glob('*_rx.py'),*map(Path,['receive.py','rx_controls.py','rx_cpu.cpp','replay_rx.sh','RECEIVE.md','BENCHMARK.md','A40.md','volume.py','llr_solver.py','llr.py','recovery.py','paired_csf.py'])]
+files=[*Path().glob('*_rx.py'),*map(Path,['receive.py','rx_controls.py','rx_cpu.cpp','replay_rx.sh','RECEIVE.md','BENCHMARK.md','A40.md','volume.py','llr_solver.py','native_prior.py','llr.py','recovery.py','paired_csf.py'])]
 files+=[Path('results')/k for k in ('carry3_24.npz','llr_16.npz','signals.npz','basis.npy','aligned.npz','train2.npz','protocol.json')]
 for pat in ['*.json','*.csv','*planes.npz','local_power*.npz','BrainWeb-*.png','Q*.npy','low*.npy','gre*.npy']:
  files.extend(R.glob(pat))

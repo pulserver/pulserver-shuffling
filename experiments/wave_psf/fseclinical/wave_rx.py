@@ -5,12 +5,13 @@ import os
 import time
 
 import numpy as np
+
 from receive import R, shape
 from volume import fx, phase
 
 
 class Wave:
-    def __init__(self, maps):
+    def __init__(self, maps, rank=3):
         self.mask = np.load("mask.npy")
         seq = self.seq = np.load("results/train2.npz")
         t, z, y = [seq[k] for k in ("t", "z", "y")]
@@ -26,11 +27,14 @@ class Wave:
             raise ValueError(
                 "Recompile rx_cpu.cpp for this sequence. Use -DMPRAGE for Wave MPRAGE."
             )
-        self.U = np.load("results/basis.npy")
+        self.rank = rank
+        if rank != self.lib.rx_rank() or rank not in (2, 3):
+            raise ValueError("Recompile rx_cpu.cpp with -DRANK_TWO for rank two")
+        self.U = np.load("results/basis.npy")[:, :rank].copy()
         if (
             self.mask.shape != shape
             or self.mask.dtype != bool
-            or self.U.shape != (256, 3)
+            or self.U.shape != (256, rank)
             or seq["wave"].shape != (self.N, 2)
         ):
             raise ValueError(
@@ -60,14 +64,14 @@ class Wave:
             * np.sum(abs(maps) ** 2, axis=0).max()
         )
         self.threads = int(os.getenv("RX_THREADS", "8"))
-        self.work = np.zeros((3, 176, 256, self.N), "F")
+        self.work = np.zeros((rank, 176, 256, self.N), "F")
         self.lib.init_rx.restype = None
         self.lib.rx.restype = None
         self.lib.rx.argtypes = [ct.c_int] * 3 + [ct.c_void_p] * 11
         self.lib.init_rx()
 
     def apply(self, mode, x=None, y=None):
-        out = np.zeros((3, self.p), "F")
+        out = np.zeros((self.rank, self.p), "F")
         if x is None:
             x = out
         if y is None:
@@ -97,13 +101,13 @@ class Wave:
         )
 
 
-def check():
-    label = "32_8_0" if os.path.exists("results/mprage.json") else "16_8_0"
+def check(rank=3):
+    label = "32_8_0" if rank == 2 or os.path.exists("results/mprage.json") else "16_8_0"
     sm = np.load(R / f"{label}_true.npy", mmap_mode="r")[:2]
-    op = Wave(sm)
+    op = Wave(sm, rank)
     rng = np.random.default_rng(42)
-    a = rng.standard_normal((3, op.p), dtype="f") + 1j * rng.standard_normal(
-        (3, op.p), dtype="f"
+    a = rng.standard_normal((rank, op.p), dtype="f") + 1j * rng.standard_normal(
+        (rank, op.p), dtype="f"
     )
     t0 = time.perf_counter()
     y = op.apply(2, x=a)
@@ -125,7 +129,7 @@ def check():
     else:
         transform = fx
     oracle = np.zeros((op.M, op.N), "F")
-    for j in range(3):
+    for j in range(rank):
         f[op.mask] = sm[0] * a[j]
         oracle += (
             transform(f, seq["k0"], seq["wave"])[(z - 88) % 176, (w - 128) % 256]
@@ -139,8 +143,10 @@ def check():
     assert max(stats.values()) < 2.0e-6
     import json
 
-    (R / "checks.json").write_text(json.dumps(stats))
+    (R / ("checks.json" if rank == 3 else "checks2.json")).write_text(json.dumps(stats))
 
 
 if __name__ == "__main__":
-    check()
+    import sys
+
+    check(int(sys.argv[1]) if len(sys.argv) > 1 else 3)

@@ -1,4 +1,4 @@
-// CPU test harness for two fixed Wave readouts at rank three.
+// CPU test harness for two fixed Wave readouts at rank two or three.
 // FFTW single precision C ABI. Unnormalized transforms in both directions.
 #include <complex>
 #include <vector>
@@ -10,7 +10,13 @@ void* fftwf_plan_dft_2d(int,int,C*,C*,int,unsigned);
 void* fftwf_plan_dft_1d(int,C*,C*,int,unsigned);
 void fftwf_execute_dft(void*,C*,C*);
 }
-constexpr int L=176*256,K=3;
+#ifdef RANK_TWO
+constexpr int K=2;
+#else
+constexpr int K=3;
+#endif
+constexpr int L=176*256;
+extern "C" int rx_rank(){return K;}
 #ifdef MPRAGE
 constexpr int N=1200,M=5632;
 #else
@@ -63,7 +69,7 @@ extern "C" void rx(int mode,int nc,int threads,const int *bounds,const int *ix,c
                         fftwf_execute_dft(fy,b,b);
                     }
                 }
-                if(mode==3){
+                if constexpr(K==3) if(mode==3){
                     // Exact normal operator for the older phase-only Fourier modes.
                     const float *g=reinterpret_cast<const float*>(data);
                     for(int l=0;l<L;l++){
@@ -85,7 +91,8 @@ extern "C" void rx(int mode,int nc,int threads,const int *bounds,const int *ix,c
                 }else{
                     for(int i=0;i<M;i++){
                         const int l=idx[i];
-                        line[i]=(buf[l]*u[i]+buf[L+l]*u[M+i]+buf[2*L+l]*u[2*M+i])*scl;
+                        if constexpr(K==2) line[i]=(buf[l]*u[i]+buf[L+l]*u[M+i])*scl;
+                        else line[i]=(buf[l]*u[i]+buf[L+l]*u[M+i]+buf[2*L+l]*u[2*M+i])*scl;
                     }
                 }
                 if(mode==2){

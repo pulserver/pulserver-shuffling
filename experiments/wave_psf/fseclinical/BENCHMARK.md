@@ -27,7 +27,7 @@ The preparation uses the 1 mm [BrainWeb normal phantom](https://brainweb.bic.mni
 
 ## Solver selection
 
-Both solve_rx.py and bench_rx.py use LLR-ADMM with eight outer iterations and four warm-started CG steps per update. Use --solver fista to reproduce the earlier 40-step FISTA control. An explicit --steps value always counts outer iterations. The historical replay_rx.sh requests FISTA explicitly. For the matched 32-channel runs, see [ADMM.md](ADMM.md). In the focused ADMM archive, use the commands in that file and A40.md.
+Both solve_rx.py and bench_rx.py use LLR-ADMM with eight outer iterations and four warm-started CG steps per update. The default is rank two with native shifted LLR. Use --solver fista --rank 3 --prior fixed for the earlier 40-step FISTA configuration. See [rank-two controls](RANK_TWO.md). An explicit --steps value always counts outer iterations. The historical replay_rx.sh requests FISTA explicitly. For the matched 32-channel runs, see [ADMM.md](ADMM.md). In the focused ADMM archive, use the commands in that file and A40.md.
 
 ## GPU replay
 

@@ -1,13 +1,12 @@
-"""Full 1 mm rank-three solve. Sparse support storage, dense block proximal map."""
+"""Full 1 mm solve with native BART priors. Sparse support storage, dense block proximal map."""
 
 import argparse
 import json
 import time
 
+import bartorch
 import numpy as np
-from llr import shrink
-from receive import R
-from volume import inner
+import torch
 
 from llr_solver import (
     CG_STEPS,
@@ -19,34 +18,53 @@ from llr_solver import (
     options,
     settings,
 )
+from native_prior import add_options, build_prior, result_stem
+from receive import R
+from volume import inner
 from wave_rx import Wave
 
 
 def solve(
-    label, arm, steps=None, lam=WEIGHT, *, solver=DEFAULT, cg_steps=CG_STEPS, rho=None
+    label,
+    arm,
+    steps=None,
+    lam=WEIGHT,
+    *,
+    solver=DEFAULT,
+    cg_steps=CG_STEPS,
+    rho=None,
+    rank=2,
+    prior="shift",
 ):
     steps = STEPS[solver] if steps is None else steps
     tag = f"{label}_{arm}"
     maps = np.load(R / f"{tag}.npy", mmap_mode="r")
-    op = Wave(maps)
+    op = Wave(maps, rank)
     step, rho = settings(op.U, op.seq, maps, np.prod(op.mask.shape[:2]).item(), rho)
-    if solver == "admm":
-        tag += "_admm"
+    tag = result_stem(label, arm, solver, rank, prior, lam)
+    tag.parent.mkdir(exist_ok=True)
     t0 = time.perf_counter()
     y = op.load(label)
-    y2 = np.linalg.norm(y.astype("D"))
+    y2 = inner(y, y)
     b = op.apply(1, y=y)
     del y
-    buf = np.zeros((3, *op.mask.shape), "F")
+    buf = np.zeros((rank, *op.mask.shape), "F")
+    term = build_prior(buf.shape, lam, prior)
     ij = np.flatnonzero(op.mask)
 
     def prox(v, tau):
-        buf.reshape(3, -1)[:, ij] = v
-        f = shrink(buf, tau)
-        return np.ascontiguousarray(f.reshape(3, -1)[:, ij])
+        if lam == 0:
+            return v
+        buf.reshape(rank, -1)[:, ij] = v
+        out = term.prox(torch.from_numpy(buf), gamma=tau / lam)
+        return np.ascontiguousarray(out.numpy().reshape(rank, -1)[:, ij])
 
     info = {
         "solver": solver,
+        "rank": rank,
+        "kind": prior,
+        "bart_weight": term.weight,
+        "bartorch": bartorch.__version__,
         "weight": lam,
         "seconds_rhs": time.perf_counter() - t0,
         "steps": {},
@@ -87,16 +105,14 @@ def solve(
             info["history"].append(record)
         print(tag, record, flush=True)
         if i % (2 if solver == "admm" else 10) == 0 or i == steps:
-            np.save(R / f"{tag}_c{i}.npy", z)
+            np.save(f"{tag}_c{i}.npy", z)
             info["steps"][i] = dt
     if solver == "admm":
-        np.save(R / f"{tag}_primal_c{steps}.npy", x)
+        np.save(f"{tag}_primal_c{steps}.npy", x)
     resid = op.apply(2, x=z) - op.load(label)
-    info["residual_pct"] = float(
-        100 * np.linalg.norm(resid.astype("D")) / max(y2, 1.0e-30)
-    )
+    info["residual_pct"] = float(100 * np.sqrt(inner(resid, resid) / max(y2, 1.0e-30)))
     info["normal_calls"] = calls
-    (R / f"{tag}_solver.json").write_text(json.dumps(info, indent=2))
+    tag.with_name(tag.name + "_solver.json").write_text(json.dumps(info, indent=2))
     print(info, flush=True)
 
 
@@ -105,6 +121,17 @@ if __name__ == "__main__":
     p.add_argument("label")
     p.add_argument("arms", nargs="*")
     options(p)
+    add_options(p)
     a = configure(p.parse_args())
     for arm in a.arms or ["true", "fit"]:
-        solve(a.label, arm, a.steps, solver=a.solver, cg_steps=a.cg_steps, rho=a.rho)
+        solve(
+            a.label,
+            arm,
+            a.steps,
+            solver=a.solver,
+            cg_steps=a.cg_steps,
+            rho=a.rho,
+            rank=a.rank,
+            prior=a.prior,
+            lam=a.weight,
+        )

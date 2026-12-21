@@ -1,6 +1,8 @@
 # Clinical-size Wave FSE on BrainWeb
 
-**Solver update, 21 December 2026.** The clinical receive-array drivers for Wave FSE and Wave MPRAGE default to LLR-ADMM. The earlier FSE results below describe the historical controls. See [the matched comparison and replay instructions](ADMM.md) and [local GPU measurements](A40.md). The acquisition plugins are unchanged.
+**Rank-two update, 21 December 2026.** The clinical drivers now use BARTorch LocallyLowRank with randomized 8³ blocks and two coefficients. See [the full-volume controls](RANK_TWO.md) for effective weight conventions, fixed-grid baselines, replay and the limitations of random shifts. The previous rank-three experiment remains available below.
+
+**Prior solver comparison.** The clinical receive-array drivers for Wave FSE and Wave MPRAGE default to LLR-ADMM. The earlier FSE results below describe the historical controls. See [the matched comparison and replay instructions](ADMM.md) and [local GPU measurements](A40.md). The acquisition plugins are unchanged.
 
 20 December 2026 · Simulation study, 1 mm isotropic · Pulserver Shuffling
 

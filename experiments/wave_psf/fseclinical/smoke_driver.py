@@ -11,6 +11,7 @@ import torch
 
 import bench_rx as driver
 from llr_solver import configure
+from native_prior import build_prior
 
 
 def run():
@@ -32,7 +33,7 @@ def run():
             mask = np.ones(driver.shape, bool)
             np.save("mask.npy", mask)
             a = rand(3, *driver.shape)
-            # Direct block SVD verifies the Gram-based proximal update.
+            # Direct block SVD verifies the native BART threshold normalization.
             expected = np.empty_like(a)
             for i, j, k in np.ndindex(2, 2, 2):
                 block = np.s_[
@@ -40,7 +41,11 @@ def run():
                 ]
                 u, s, v = np.linalg.svd(a[block].reshape(3, -1), full_matrices=False)
                 expected[block] = ((u * np.maximum(s - 1.2, 0)) @ v).reshape(3, 8, 8, 8)
-            measured = driver.prox(torch.from_numpy(a.copy()), 1.2).numpy()
+            measured = (
+                build_prior(a.shape, 1.2, "fixed")
+                .prox(torch.from_numpy(a.copy()))
+                .numpy()
+            )
             assert (
                 np.linalg.norm(measured - expected) / np.linalg.norm(expected) < 1.0e-5
             )
@@ -59,10 +64,17 @@ def run():
             np.save("rx/32_8_0_data.npy", rand(1, 64, 24))
             np.savez("results/aligned.npz", carry=U[None])
             np.save("fields.npy", a)
-            for solver in ["admm", "fista"]:
+            for solver, rank, prior in [
+                ("admm", 2, "shift"),
+                ("fista", 3, "fixed"),
+                ("admm", 2, "wavelet"),
+            ]:
                 args = configure(
                     Namespace(
                         device="cpu",
+                        rank=rank,
+                        prior=prior,
+                        weight=8.0e-5,
                         batch=1,
                         channels=32,
                         coils=1,

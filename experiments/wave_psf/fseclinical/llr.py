@@ -2,27 +2,28 @@
 
 import json
 import time
+from functools import lru_cache
 
-from volume import Encoding, R, X, Y, Z, metrics, np
+from volume import Encoding, R, metrics, np
+
+
+@lru_cache(maxsize=4)
+def _fixed(shape, block):
+    from native_prior import build_prior
+
+    return build_prior(shape, 1.0, kind="fixed", block=block)
 
 
 def shrink(x, tau, block=8):
-    r = len(x)
-    a = (
-        x.reshape(r, Z // block, block, Y // block, block, X // block, block)
-        .transpose(1, 3, 5, 0, 2, 4, 6)
-        .reshape(-1, r, block**3)
-    )
-    for i in range(0, len(a), 256):
-        m = a[i : i + 256]
-        d, v = np.linalg.eigh(m @ m.conj().transpose(0, 2, 1))
-        s = np.maximum(0, 1 - tau / np.sqrt(np.maximum(d, 1.0e-14)))
-        m[:] = ((v * s[:, None, :]) @ v.conj().transpose(0, 2, 1)) @ m
-    return (
-        a.reshape(Z // block, Y // block, X // block, r, block, block, block)
-        .transpose(3, 0, 4, 1, 5, 2, 6)
-        .reshape(x.shape)
-    )
+    """Fixed partition for the original controls, with BART's LLR prior."""
+    import torch
+
+    term = _fixed(x.shape, block)
+    out = term.prox(torch.from_numpy(np.ascontiguousarray(x)), gamma=float(tau)).numpy()
+    # Singular-value thresholding preserves zero spatial rows exactly.
+    # Remove roundoff there to preserve the original support constraint.
+    out[:, ~np.any(x, axis=0)] = 0
+    return out
 
 
 def run(lam, steps=16, rank=3):

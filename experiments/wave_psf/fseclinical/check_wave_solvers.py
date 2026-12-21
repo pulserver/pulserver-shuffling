@@ -7,7 +7,7 @@ import torch
 from llr_solver import iterate
 
 
-def run():
+def run(rank):
     rng = np.random.default_rng(42)
 
     def rand(*shape):
@@ -22,9 +22,9 @@ def run():
     cal = bt.linop.WaveCalibration.from_trajectory(wave, shape, (0.008, 0.008))
     sm = rand(2, *shape)
     sm /= np.linalg.norm(sm, axis=0)
-    U = np.linalg.qr(rand(8, 3))[0]
+    U = np.linalg.qr(rand(8, rank))[0]
     pos = np.array(list(np.ndindex(8, 8)))[rng.permutation(64)[:32]].reshape(8, 4, 2)
-    a = rand(3, *shape)
+    a = rand(rank, *shape)
     # Independent Fourier reference, spatial coordinates in metres.
     x = np.stack(np.indices(shape), axis=-1).reshape(-1, 3) * 0.001 - 0.004
     k = np.empty((8, 4, readout, 3))
@@ -36,7 +36,7 @@ def run():
     for use_gram in (False, True):
         op = bt.linop.WaveSense(
             torch.from_numpy(sm),
-            (3, *shape),
+            (rank, *shape),
             readout=readout,
             centred=True,
             calibration=cal,
@@ -78,4 +78,5 @@ def run():
 
 
 if __name__ == "__main__":
-    run()
+    run(2)
+    run(3)

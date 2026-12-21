@@ -73,7 +73,7 @@ def verify():
 
 
 def prox_control():
-    # Compare block Gram shrinkage to direct SVD on a masked complex test patch.
+    # Compare the native LLR step to direct SVD on a masked complex test patch.
     rng = np.random.default_rng(42)
     a = np.zeros((3, Z, Y, X), "F")
     b = rng.normal(size=(3, 512)) + 1j * rng.normal(size=(3, 512))

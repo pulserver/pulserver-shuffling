@@ -10,29 +10,12 @@ from pathlib import Path
 import bartorch as bt
 import numpy as np
 import torch
+
+from llr_solver import STEPS, configure, iterate, options, settings
+from native_prior import add_options, build_prior, result_stem
 from receive import R, shape
 
-from llr_solver import STEPS, WEIGHT, configure, iterate, options, settings
-
 D = Path("results")
-
-
-def prox(x, tau):
-    nz, ny, nx = shape
-    a = (
-        x.reshape(3, nz // 8, 8, ny // 8, 8, nx // 8, 8)
-        .permute(1, 3, 5, 0, 2, 4, 6)
-        .reshape(-1, 3, 512)
-    )
-    for block in a.split(1024):
-        d, v = torch.linalg.eigh(block @ block.mH)
-        w = (1 - tau * d.clamp_min(1.0e-14).rsqrt()).clamp_min(0)
-        block.copy_(((v * w[:, None, :]) @ v.mH) @ block)
-    return (
-        a.reshape(nz // 8, ny // 8, nx // 8, 3, 8, 8, 8)
-        .permute(3, 0, 4, 1, 5, 2, 6)
-        .reshape_as(x)
-    )
 
 
 class Memory:
@@ -101,7 +84,7 @@ def run(a):
         return time.perf_counter()
 
     if a.channels is None:
-        a.channels = 32 if (D / "mprage.json").exists() else 16
+        a.channels = 32 if a.rank == 2 or (D / "mprage.json").exists() else 16
     label = f"{a.channels}_8_0"
     stats = {
         "args": vars(a),
@@ -114,7 +97,9 @@ def run(a):
     sm = np.load(R / f"{label}_{a.maps}.npy", mmap_mode="r")[: a.coils]
     v = np.zeros((len(sm), *shape), "F")
     v[:, mask] = sm
-    U = np.load(D / "basis.npy")
+    U = np.load(D / "basis.npy")[:, : a.rank].copy()
+    tag = result_stem(label, a.maps, a.solver, a.rank, a.prior, a.weight)
+    term = build_prior((a.rank, *shape), a.weight, a.prior)
     y0 = np.load(R / f"{label}_data.npy", mmap_mode="r")[: a.coils]
     shots = len(seq["t"]) // len(U)
     readout = len(seq["wave"])
@@ -122,7 +107,7 @@ def run(a):
     if len(np.unique(seq["z"] * shape[1] + seq["y"])) != shots * len(U):
         raise ValueError("This benchmark requires unique phase locations")
     step, rho = settings(U, seq, sm, shape[0] * shape[1], a.rho)
-    stats.update(weight=WEIGHT, shots=shots, readout=readout)
+    stats.update(weight=a.weight, bart_weight=term.weight, shots=shots, readout=readout)
     if a.solver == "admm":
         stats["rho"] = rho
     else:
@@ -151,7 +136,7 @@ def run(a):
     )
     op = bt.linop.WaveSense(
         maps,
-        (3, *shape),
+        (a.rank, *shape),
         readout=readout,
         centred=True,
         calibration=cal,
@@ -198,6 +183,11 @@ def run(a):
     calls = 0
     if a.steps:
 
+        def prox(v, tau):
+            if a.weight == 0:
+                return v
+            return term.prox(v.contiguous(), gamma=tau / a.weight).mul_(support)
+
         def masked_normal(v):
             return op.normal(v).mul_(support)
 
@@ -210,6 +200,7 @@ def run(a):
             solver=a.solver,
             steps=a.steps,
             cg_steps=a.cg_steps,
+            weight=a.weight,
         )
         for x, primal, calls, diag in stream:
             del primal, diag
@@ -227,9 +218,8 @@ def run(a):
             float(np.linalg.norm(abs(v) - abs(r)) / np.linalg.norm(r))
             for v, r in zip(c, target)
         ]
-        tag = f"{label}_{a.maps}" + ("_admm" if a.solver == "admm" else "")
-        ref_path = R / f"{tag}_c{a.steps}.npy"
-        archive = R / f"{tag}_planes.npz"
+        ref_path = tag.with_name(tag.name + f"_c{a.steps}.npy")
+        archive = tag.with_name(tag.name + "_planes.npz")
         compatible = a.solver == "fista" or (a.cg_steps == 4 and a.rho is None)
         if (
             compatible
@@ -237,7 +227,7 @@ def run(a):
             and a.steps == STEPS[a.solver]
             and archive.exists()
         ):
-            packed = np.zeros((3, *shape), "F")
+            packed = np.zeros((a.rank, *shape), "F")
             packed[:, mask] = c
             sections = np.load(archive)
             errors = {}
@@ -268,6 +258,7 @@ if __name__ == "__main__":
     p.add_argument("--batch", type=int, default=1)
     p.add_argument("--explicit", action="store_true")
     options(p)
+    add_options(p)
     p.add_argument("--repeat", type=int, default=3)
     p.add_argument("--output", default="rx/benchmark.json")
     run(configure(p.parse_args(), parity=True))
