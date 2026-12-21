@@ -1,4 +1,4 @@
-// CPU test harness for one particular Wave FSE matrix and rank.
+// CPU test harness for two fixed Wave readouts at rank three.
 // FFTW single precision C ABI. Unnormalized transforms in both directions.
 #include <complex>
 #include <vector>
@@ -10,7 +10,14 @@ void* fftwf_plan_dft_2d(int,int,C*,C*,int,unsigned);
 void* fftwf_plan_dft_1d(int,C*,C*,int,unsigned);
 void fftwf_execute_dft(void*,C*,C*);
 }
-constexpr int L=176*256,N=420,M=9216,K=3;
+constexpr int L=176*256,K=3;
+#ifdef MPRAGE
+constexpr int N=1200,M=5632;
+#else
+constexpr int N=420,M=9216;
+#endif
+extern "C" int rx_readout(){return N;}
+extern "C" int rx_lines(){return M;}
 constexpr float scl=1.0/std::sqrt(double(L)*N);
 static void *fx,*hx,*fy,*hy;
 extern "C" void init_rx(){
@@ -22,7 +29,7 @@ extern "C" void init_rx(){
 }
 // 0 normal, 1 adjoint, 2 forward, 3 Fourier-mode normal. v and out are compact arrays on the support.
 extern "C" void rx(int mode,int nc,int threads,const int *bounds,const int *ix,const int *idx,
-                   const float* u,const C* ramp,const C* wave,const C* maps,
+                   const C* u,const C* ramp,const C* wave,const C* maps,
                    const C* v, C* data,C* out, C* work){
     const int P=bounds[L];
 
@@ -87,7 +94,7 @@ extern "C" void rx(int mode,int nc,int threads,const int *bounds,const int *ix,c
                     for(int j=0;j<K;j++){
                         C *b=buf+j*L;
                         std::fill_n(b,L,C(0,0));
-                        for(int i=0;i<M;i++)b[idx[i]]=line[i]*(scl*u[j*M+i]);
+                        for(int i=0;i<M;i++)b[idx[i]]=line[i]*(scl*std::conj(u[j*M+i]));
                         fftwf_execute_dft(hy,b,b);
                         auto a=work+j*L*N+q;
                         for(int l=0;l<L;l++)a[l*N]=b[l]*std::conj(w[l]);

@@ -5,11 +5,10 @@ import sys
 from pathlib import Path
 
 import numpy as np
-
 from receive import R
 
 D = Path("results")
-ECHO = [0, 23, 63, 127, 255]
+ECHO = [0, 31, 63, 128, 255] if (D / "mprage.json").exists() else [0, 23, 63, 127, 255]
 
 
 def norm2(a):
@@ -31,7 +30,7 @@ def read():
 
 def score(label, steps=40):
     mask, f, S, U = read()
-    T = (U.T @ S) @ f
+    T = (U.conj().T @ S) @ f
     c = np.load(R / f"{label}_c{steps}.npy", mmap_mode="r")
     rows = {f"c{i + 1}": err(a, b) for i, (a, b) in enumerate(zip(c, T))}
 
@@ -48,7 +47,8 @@ def score(label, steps=40):
         rows[f"e{i + 1}"] = err(U[i] @ c, S[i] @ f)
     print(label, steps, {k: round(v, 3) for k, v in rows.items()}, flush=True)
     (R / f"{label}_score{steps}.json").write_text(json.dumps(rows, indent=2))
-    if steps == 40:
+    if (steps == 40 and "_admm" not in label) or (steps == 8 and "_admm" in label):
+        seq = np.load(D / "train2.npz")
         inds = np.zeros(mask.shape, dtype="i")
         inds[mask] = np.arange(mask.sum()) + 1
         save = {}
@@ -65,17 +65,17 @@ def score(label, steps=40):
             R / f"{label}_planes.npz",
             S=S,
             U=U,
-            te=np.load(D / "train2.npz")["te"][6:] * 1000,
+            te=(seq["adc"] if "adc" in seq else seq["te"][6:]) * 1000,
             **save,
         )
 
 
 def compare(tag):
-    mask, f, S, U = read()
+    _mask, f, S, U = read()
     A, B = [
         np.load(R / f"{tag}_{arm}_c40.npy", mmap_mode="r") for arm in ["true", "fit"]
     ]
-    T = (U.T @ S) @ f
+    T = (U.conj().T @ S) @ f
     rows = {}
     for i in range(3):
         rows["c" + str(i + 1)] = 100 * np.sqrt(

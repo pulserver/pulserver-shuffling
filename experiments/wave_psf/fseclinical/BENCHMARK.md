@@ -25,6 +25,10 @@ bash replay_rx.sh cpu
 
 The preparation uses the 1 mm [BrainWeb normal phantom](https://brainweb.bic.mni.mcgill.ca/brainweb/) and the impulse/sequence data in results/. It verifies three anatomy planes before computing maps. The CPU stage uses a fixed-grid, fixed-rank FFTW accelerator. Do not change the matrix size, rank, strides, ADC count or shapes without adapting the compiled test harness. The CPU scripts were run in stages. The assembled shell script was syntax checked. Clean environment recreation has not been tested.
 
+## Solver selection
+
+Both solve_rx.py and bench_rx.py use LLR-ADMM with eight outer iterations and four warm-started CG steps per update. Use --solver fista to reproduce the earlier 40-step FISTA control. An explicit --steps value always counts outer iterations. The historical replay_rx.sh requests FISTA explicitly. For the matched 32-channel runs, see [ADMM.md](ADMM.md). In the focused ADMM archive, use the commands in that file and A40.md.
+
 ## GPU replay
 
 Use the existing A40 machine or another Linux host with a compatible CUDA PyTorch and BARTorch installation, including the matching BARTorch CUDA backend. Install nvidia-ml-py for optional NVML process sampling. Use a fresh copy for each software version. Preparation runs on the CPU and needs no compiler. Prepare once outside the timed reconstruction, save the console log and record the time spent on calibration separately.
@@ -33,13 +37,13 @@ Use the existing A40 machine or another Linux host with a compatible CUDA PyTorc
 nvidia-smi
 python -m pip freeze > environment.txt
 bash replay_rx.sh prepare > preparation.log
-python bench_rx.py --device cuda:0 --channels 16 --maps fit --batch 1 --steps 40 --output rx/16-fit.json
-python bench_rx.py --device cuda:0 --channels 16 --maps true --batch 1 --steps 40 --output rx/16-true.json
-python bench_rx.py --device cuda:0 --channels 32 --maps fit --batch 1 --steps 40 --output rx/32-fit.json
-python bench_rx.py --device cuda:0 --channels 32 --maps true --batch 1 --steps 40 --output rx/32-true.json
+python bench_rx.py --device cuda:0 --channels 16 --maps fit --batch 1 --output rx/16-fit.json
+python bench_rx.py --device cuda:0 --channels 16 --maps true --batch 1 --output rx/16-true.json
+python bench_rx.py --device cuda:0 --channels 32 --maps fit --batch 1 --output rx/32-fit.json
+python bench_rx.py --device cuda:0 --channels 32 --maps true --batch 1 --output rx/32-true.json
 ~~~
 
-For an operator timing comparison use --steps 0, with and without --explicit. Repeat with --batch 2 and 4 where memory permits. The script always uses the same eight GRE-compressed channels unless --coils is reduced for a smoke test. Use --steps 80 or 160 for diagnostic runs. The script records the first normal call, warm repeats, setup and transfer, adjoint, iterative time and host return. The warm solver timing excludes parity tests and calibration. These timings do not include scanner data loading or transfer to the reconstruction computer. The benchmark reports fractional errors. Multiply by 100 for percentages. An optional full CPU comparison needs the dense CPU outputs, while the 40-step plane comparison uses the archived slices.
+For an operator timing comparison use --steps 0, with and without --explicit. Repeat with --batch 2 and 4 where memory permits. The script always uses the same eight GRE-compressed channels unless --coils is reduced for a smoke test. Use --steps 16 or 32 for longer ADMM runs, or --solver fista --steps 80 for a longer FISTA control. The script records the first normal call, warm repeats, setup and transfer, adjoint, iterative time and host return. The warm solver timing excludes parity tests and calibration. These timings do not include scanner data loading or transfer to the reconstruction computer. The benchmark reports fractional errors. Multiply by 100 for percentages. An optional full CPU comparison needs the dense CPU outputs, while the comparison at the default iteration counts uses the archived slices when available. The original receive archive contains only FISTA slices.
 
 Compare against the reference before benchmarking variants. The benchmark checks the adjoint and normal operator to 5 × 10⁻⁵ relative tolerance. Check coefficient errors and complex plane parity manually, including any sensitivity phase ambiguity if the calibration fit has changed. Intermediate serialization uses NumPy complex64 with z,y,x order, no omitted sample shift. Use the same calibration realization across GPU and CPU when assessing bitwise differences.
 

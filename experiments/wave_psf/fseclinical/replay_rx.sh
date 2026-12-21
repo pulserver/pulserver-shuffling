@@ -25,10 +25,10 @@ python matched_rx.py
 python -c "from score_rx import score; score('ideal')"
 python curvature_rx.py
 for label in 16_8_0 32_8_0; do
-    python solve_rx.py "$label" fit true
+    python solve_rx.py "$label" fit true --solver fista
     python -c "from score_rx import score,compare; score('${label}_true'); score('${label}_fit'); compare('$label')"
 done
 python history_rx.py
-OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 python bench_rx.py --device cpu --coils 1 --steps 1 --repeat 1 --output rx/smoke.json
+OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 python bench_rx.py --device cpu --coils 1 --solver fista --steps 1 --repeat 1 --output rx/smoke.json
 python verify_rx.py
 python show_rx.py

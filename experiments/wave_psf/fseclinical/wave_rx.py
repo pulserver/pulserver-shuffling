@@ -5,7 +5,6 @@ import os
 import time
 
 import numpy as np
-
 from receive import R, shape
 from volume import fx, phase
 
@@ -17,14 +16,34 @@ class Wave:
         t, z, y = [seq[k] for k in ("t", "z", "y")]
         self.sign = 1 - 2 * ((z + y) % 2)
         idx = ((z - 88) % 176) * 256 + (y - 128) % 256
-        assert np.unique(idx).size == 9216
+        if not (
+            t.shape == z.shape == y.shape == (len(t),) and np.unique(idx).size == len(t)
+        ):
+            raise ValueError("Expected distinct phase locations")
+        self.N, self.M = len(seq["wave"]), len(t)
+        self.lib = ct.CDLL("./rx_cpu.so")
+        if (self.N, self.M) != (self.lib.rx_readout(), self.lib.rx_lines()):
+            raise ValueError(
+                "Recompile rx_cpu.cpp for this sequence. Use -DMPRAGE for Wave MPRAGE."
+            )
         self.U = np.load("results/basis.npy")
-        u = (self.U[t].T * self.sign).astype("f")
-        h = np.arange(420)
-        ramp = np.exp(-2j * np.pi * seq["k0"] * 0.001 * np.where(h < 210, h, h - 420))
+        if (
+            self.mask.shape != shape
+            or self.mask.dtype != bool
+            or self.U.shape != (256, 3)
+            or seq["wave"].shape != (self.N, 2)
+        ):
+            raise ValueError(
+                "Invalid fixture dimensions for the fixed-rank FFTW harness"
+            )
+        u = (self.U[t].T * self.sign).astype("F")
+        h = np.arange(self.N)
+        ramp = np.exp(
+            -2j * np.pi * seq["k0"] * 0.001 * np.where(h < self.N // 2, h, h - self.N)
+        )
         wave = phase(np.fft.ifftshift(seq["wave"], axes=0))
         bounds = np.r_[0, np.cumsum(self.mask.sum(-1).ravel())]
-        ix = (np.nonzero(self.mask)[2] - 128) % 420
+        ix = (np.nonzero(self.mask)[2] - 128) % self.N
         self.nc, p = maps.shape
         self.p = p
         assert p == int(self.mask.sum())
@@ -33,15 +52,15 @@ class Wave:
             np.ascontiguousarray(v, dtype=d)
             for v, d in zip(
                 [bounds, ix, idx, u, ramp, wave, maps],
-                ["i", "i", "i", "f", "F", "F", "F"],
+                ["i", "i", "i", "F", "F", "F", "F"],
             )
         ]
         self.L = float(
-            np.sum(self.U**2, axis=1).max() * np.sum(abs(maps) ** 2, axis=0).max()
+            np.sum(abs(self.U) ** 2, axis=1).max()
+            * np.sum(abs(maps) ** 2, axis=0).max()
         )
         self.threads = int(os.getenv("RX_THREADS", "8"))
-        self.work = np.zeros((3, 176, 256, 420), "F")
-        self.lib = ct.CDLL("./rx_cpu.so")
+        self.work = np.zeros((3, 176, 256, self.N), "F")
         self.lib.init_rx.restype = None
         self.lib.rx.restype = None
         self.lib.rx.argtypes = [ct.c_int] * 3 + [ct.c_void_p] * 11
@@ -52,8 +71,8 @@ class Wave:
         if x is None:
             x = out
         if y is None:
-            y = np.empty((self.nc, 420, 9216), "F")
-        assert x.shape == out.shape and y.shape == (self.nc, 420, 9216)
+            y = np.empty((self.nc, self.N, self.M), "F")
+        assert x.shape == out.shape and y.shape == (self.nc, self.N, self.M)
         assert (
             x.flags.c_contiguous
             and y.flags.c_contiguous
@@ -79,7 +98,7 @@ class Wave:
 
 
 def check():
-    label = "16_8_0"
+    label = "32_8_0" if os.path.exists("results/mprage.json") else "16_8_0"
     sm = np.load(R / f"{label}_true.npy", mmap_mode="r")[:2]
     op = Wave(sm)
     rng = np.random.default_rng(42)
@@ -101,17 +120,21 @@ def check():
     seq = op.seq
     t, z, w = [seq[k] for k in ("t", "z", "y")]
     f = np.zeros(shape, "F")
-    oracle = np.zeros((9216, 420), "F")
+    if op.N == 1200:
+        from mp_physics import fourier as transform
+    else:
+        transform = fx
+    oracle = np.zeros((op.M, op.N), "F")
     for j in range(3):
         f[op.mask] = sm[0] * a[j]
         oracle += (
-            fx(f, seq["k0"], seq["wave"])[(z - 88) % 176, (w - 128) % 256]
+            transform(f, seq["k0"], seq["wave"])[(z - 88) % 176, (w - 128) % 256]
             * op.U[t, j, None]
         )
     e = np.linalg.norm(oracle - np.fft.fftshift(y[0].T, axes=1)) / np.linalg.norm(
         oracle
     )
-    stats = dict(dot=float(dot), normal=float(err), forward=float(e))
+    stats = {"dot": float(dot), "normal": float(err), "forward": float(e)}
     print(stats, flush=True)
     assert max(stats.values()) < 2.0e-6
     import json

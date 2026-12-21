@@ -1,5 +1,7 @@
 # Clinical-size Wave FSE on BrainWeb
 
+**Solver update, 21 December 2026.** The clinical receive-array drivers for Wave FSE and Wave MPRAGE default to LLR-ADMM. The earlier FSE results below describe the historical controls. See [the matched comparison and replay instructions](ADMM.md) and [local GPU measurements](A40.md). The acquisition plugins are unchanged.
+
 20 December 2026 · Simulation study, 1 mm isotropic · Pulserver Shuffling
 
 A full accelerated reconstruction succeeded at 256 × 256 × 176. Use rank two as the current control for the first two coefficients. Keep rank three for early contrast and greater tissue coverage. The third coefficient still has 40.94% relative magnitude error. The results establish a numerical baseline under favorable conditions. Calibration, physical spoiling and deployment remain open.

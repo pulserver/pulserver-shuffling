@@ -1,4 +1,4 @@
-"""Optional local BARTorch WaveSense benchmark with complex parity and LLR-FISTA."""
+"""Optional local BARTorch WaveSense benchmark with complex parity and LLR-ADMM or LLR-FISTA."""
 
 import argparse
 import json
@@ -10,8 +10,9 @@ from pathlib import Path
 import bartorch as bt
 import numpy as np
 import torch
-
 from receive import R, shape
+
+from llr_solver import STEPS, WEIGHT, configure, iterate, options, settings
 
 D = Path("results")
 
@@ -70,7 +71,7 @@ class Memory:
             if peak:
                 self.stats["sampled_process_peak_bytes"] = int(peak)
             nv.nvmlShutdown()
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - optional NVML must not abort reconstruction
             self.stats["nvml_error"] = str(e)
 
     def finish(self):
@@ -99,12 +100,14 @@ def run(a):
             torch.cuda.synchronize(dev)
         return time.perf_counter()
 
+    if a.channels is None:
+        a.channels = 32 if (D / "mprage.json").exists() else 16
     label = f"{a.channels}_8_0"
-    stats = dict(
-        args=vars(a),
-        torch=str(torch.__version__),
-        bartorch=str(getattr(bt, "__version__", "unknown")),
-    )
+    stats = {
+        "args": vars(a),
+        "torch": str(torch.__version__),
+        "bartorch": str(getattr(bt, "__version__", "unknown")),
+    }
     t = timer()
     mask = np.load("mask.npy")
     seq = np.load(D / "train2.npz")
@@ -113,11 +116,29 @@ def run(a):
     v[:, mask] = sm
     U = np.load(D / "basis.npy")
     y0 = np.load(R / f"{label}_data.npy", mmap_mode="r")[: a.coils]
+    shots = len(seq["t"]) // len(U)
+    readout = len(seq["wave"])
+    np.testing.assert_array_equal(seq["t"], np.tile(np.arange(len(U)), shots))
+    if len(np.unique(seq["z"] * shape[1] + seq["y"])) != shots * len(U):
+        raise ValueError("This benchmark requires unique phase locations")
+    step, rho = settings(U, seq, sm, shape[0] * shape[1], a.rho)
+    stats.update(weight=WEIGHT, shots=shots, readout=readout)
+    if a.solver == "admm":
+        stats["rho"] = rho
+    else:
+        stats["step"] = step
     pos = (
-        np.stack([seq["z"], seq["y"]], -1).reshape(36, 256, 2).transpose(1, 0, 2).copy()
+        np.stack([seq["z"], seq["y"]], -1)
+        .reshape(shots, len(U), 2)
+        .transpose(1, 0, 2)
+        .copy()
     )
-    y0 = np.ascontiguousarray(y0.reshape(len(sm), 36, 256, 420).transpose(0, 2, 1, 3))
-    ramp = np.exp(-2j * np.pi * seq["k0"] * 0.001 * (np.arange(256) - 128)).astype("F")
+    y0 = np.ascontiguousarray(
+        y0.reshape(len(sm), shots, len(U), readout).transpose(0, 2, 1, 3)
+    )
+    ramp = np.exp(
+        -2j * np.pi * seq["k0"] * 0.001 * (np.arange(shape[-1]) - shape[-1] // 2)
+    ).astype("F")
     v *= ramp
     stats["host_prepare_s"] = timer() - t
     mon = Memory(dev)
@@ -125,11 +146,13 @@ def run(a):
     y = torch.from_numpy(y0).to(dev)
     maps = torch.from_numpy(v).to(dev)
     support = torch.from_numpy(mask).to(dev)
-    cal = bt.linop.WaveCalibration.from_trajectory(seq["wave"], shape, (0.176, 0.256))
+    cal = bt.linop.WaveCalibration.from_trajectory(
+        seq["wave"], shape, (shape[0] * 0.001, shape[1] * 0.001)
+    )
     op = bt.linop.WaveSense(
         maps,
         (3, *shape),
-        readout=420,
+        readout=readout,
         centred=True,
         calibration=cal,
         positions=torch.as_tensor(pos),
@@ -158,7 +181,10 @@ def run(a):
     rhs = (b.conj() * b).sum(dtype=torch.complex128)
     stats["adjoint_relative"] = float((lhs - rhs).abs() / rhs.abs())
     del fwd
-    if max(stats["adjoint_relative"], stats["normal_relative"]) > 5.0e-5:
+    if not all(
+        np.isfinite(stats[k]) and stats[k] <= 5e-5
+        for k in ("adjoint_relative", "normal_relative")
+    ):
         raise ValueError(stats)
     times = []
     for _ in range(a.repeat):
@@ -168,21 +194,26 @@ def run(a):
         del q
     stats["normal_warm_s"] = times
     b *= support
-    step = float(np.float32(0.98 / (np.sum(U**2, axis=1).max() * 1.0001)))
     start = timer()
-    x = torch.zeros_like(b)
-    z = x.clone()
-    t = 1.0
-    for i in range(a.steps):
-        if i:
-            z -= step * op.normal(z)
-        z += step * b
-        z *= support
-        new = prox(z, 8.0e-5 * step)
-        u = 0.5 * (1 + np.sqrt(1 + 4 * t * t))
-        z = new + ((t - 1) / u) * (new - x)
-        x = new
-        t = u
+    calls = 0
+    if a.steps:
+
+        def masked_normal(v):
+            return op.normal(v).mul_(support)
+
+        stream = iterate(
+            b.contiguous(),
+            masked_normal,
+            prox,
+            step=step,
+            rho=rho,
+            solver=a.solver,
+            steps=a.steps,
+            cg_steps=a.cg_steps,
+        )
+        for x, primal, calls, diag in stream:
+            del primal, diag
+    stats["normal_calls"] = calls
     stats["iterations_s"] = timer() - start
     if a.steps:
         stats["data_residual"] = rel(op(x), y)
@@ -191,14 +222,21 @@ def run(a):
         stats["return_and_pack_s"] = timer() - t
         S = np.load(D / "aligned.npz")["carry"].astype("F").mean(0)
         fields = np.load("fields.npy", mmap_mode="r")[:, mask]
-        target = (U.T @ S) @ fields
+        target = (U.conj().T @ S) @ fields
         stats["coefficients_nrmse"] = [
             float(np.linalg.norm(abs(v) - abs(r)) / np.linalg.norm(r))
             for v, r in zip(c, target)
         ]
-        ref_path = R / f"{label}_{a.maps}_c{a.steps}.npy"
-        archive = R / f"{label}_{a.maps}_planes.npz"
-        if a.coils == 8 and a.steps == 40 and archive.exists():
+        tag = f"{label}_{a.maps}" + ("_admm" if a.solver == "admm" else "")
+        ref_path = R / f"{tag}_c{a.steps}.npy"
+        archive = R / f"{tag}_planes.npz"
+        compatible = a.solver == "fista" or (a.cg_steps == 4 and a.rho is None)
+        if (
+            compatible
+            and a.coils == 8
+            and a.steps == STEPS[a.solver]
+            and archive.exists()
+        ):
             packed = np.zeros((3, *shape), "F")
             packed[:, mask] = c
             sections = np.load(archive)
@@ -213,7 +251,7 @@ def run(a):
                     / np.linalg.norm(sections[key])
                 )
             stats["cpu_plane_relative"] = errors
-        if a.coils == 8 and ref_path.exists():
+        if compatible and a.coils == 8 and ref_path.exists():
             ref = np.load(ref_path, mmap_mode="r")
             stats["cpu_relative"] = float(np.linalg.norm(c - ref) / np.linalg.norm(ref))
     stats.update(mon.finish())
@@ -224,12 +262,12 @@ def run(a):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--device", default="cuda:0")
-    p.add_argument("--channels", type=int, choices=[16, 32], default=16)
+    p.add_argument("--channels", type=int, choices=[16, 32])
     p.add_argument("--coils", type=int, choices=range(1, 9), default=8)
     p.add_argument("--maps", choices=["true", "fit"], default="fit")
     p.add_argument("--batch", type=int, default=1)
     p.add_argument("--explicit", action="store_true")
-    p.add_argument("--steps", type=int, default=40)
+    options(p)
     p.add_argument("--repeat", type=int, default=3)
     p.add_argument("--output", default="rx/benchmark.json")
-    run(p.parse_args())
+    run(configure(p.parse_args(), parity=True))

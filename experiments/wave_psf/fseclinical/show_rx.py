@@ -4,7 +4,6 @@ import json
 
 import matplotlib
 import numpy as np
-
 from receive import R
 
 matplotlib.use("Agg")
@@ -28,9 +27,9 @@ def note(fig, x, y, s, size=11, bold=False, center=False, color=ink):
     )
 
 
-def read(t):
+def read(t, steps=40):
     return np.load(R / f"{t}_planes.npz"), json.loads(
-        (R / f"{t}_score40.json").read_text()
+        (R / f"{t}_score{steps}.json").read_text()
     )
 
 
@@ -41,7 +40,11 @@ def plane(k, d, orientation, ref=False):
     S = d["S"]
     if k[0] == "c":
         j = int(k[1:]) - 1
-        b = np.einsum("t,ts,syx->yx", U[:, j], S, v, optimize=True) if ref else a[j]
+        b = (
+            np.einsum("t,ts,syx->yx", U[:, j].conj(), S, v, optimize=True)
+            if ref
+            else a[j]
+        )
     else:
         j = int(k[1:]) - 1
         b = np.einsum("j,jyx->yx", S[j] if ref else U[j], v if ref else a)
