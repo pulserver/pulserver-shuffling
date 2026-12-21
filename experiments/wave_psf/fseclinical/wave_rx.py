@@ -101,8 +101,11 @@ class Wave:
         )
 
 
-def check(rank=3):
-    label = "32_8_0" if rank == 2 or os.path.exists("results/mprage.json") else "16_8_0"
+def check(rank=3, label=None):
+    if label is None:
+        label = (
+            "32_8_0" if rank == 2 or os.path.exists("results/mprage.json") else "16_8_0"
+        )
     sm = np.load(R / f"{label}_true.npy", mmap_mode="r")[:2]
     op = Wave(sm, rank)
     rng = np.random.default_rng(42)
@@ -149,4 +152,4 @@ def check(rank=3):
 if __name__ == "__main__":
     import sys
 
-    check(int(sys.argv[1]) if len(sys.argv) > 1 else 3)
+    check(int(sys.argv[1]) if len(sys.argv) > 1 else 3, *sys.argv[2:])

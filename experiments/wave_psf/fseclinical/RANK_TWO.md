@@ -82,7 +82,7 @@ See [BART low-rank thresholds](https://github.com/mrirecon/bart/blob/master/src/
 
 Each FFTW build passed the independent full-grid forward, adjoint and normal checks on two coils with errors below 2 × 10⁻⁶. The small direct Fourier matrix check runs BARTorch WaveSense at both ranks, in explicit and accelerated modes. With matched inner iteration counts and offsets, the independent ADMM control and BARTorch ADMMBlock agreed to below 5 × 10⁻⁷ relative on a small diagonal problem. Full-grid BARTorch parity remains to be measured. The block tests use analytical examples and a separate direct SVD. Clinical T4 latency, GPU memory, calibration errors, noise sensitivity, true gradient response, virtual scanner replay and in vivo validation remain open.
 
-[Iyer et al.](https://arxiv.org/abs/2103.15881) motivate testing two coefficients. Their [released MPRAGE script](https://github.com/sidward/wave-shuffling/blob/ef39aaef3b760a26f62f1e7c3716203e6b4d79ec/script.m) uses a wavelet penalty, a different iteration budget and acquisition assumptions. The comparison here tests native LLR under our prior acquisition model.
+The [released MPRAGE script](https://github.com/sidward/wave-shuffling/blob/ef39aaef3b760a26f62f1e7c3716203e6b4d79ec/script.m) uses rank two and wavelet regularization. The [revised Iyer manuscript](https://arxiv.org/pdf/2103.15881v2) uses two vectors for PSF analysis, identifies rank four in the subspace study and describes LLR-FISTA for image reconstruction. The [early MPRAGE experiments](MPRAGE_TI.md) distinguish these references and report the effect of matching the signal model at the boundary between inversions.
 
 ## Reproduction
 

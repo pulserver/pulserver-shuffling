@@ -3,16 +3,24 @@
 import json
 from pathlib import Path
 
-import basis
 import numpy as np
 import pypulseqpp as pp
-import spoiled
 from pulserver import ir
 from pulserver.proxy import SequenceTable
-from pulserver_shuffling.apps.mprage3d_shuffling import mprage3d_shuffling
+
+import basis
+import spoiled
 
 
-def build():
+def training_points():
+    return [
+        (t1, t2) for t1 in [0.65, 0.8, 1.0, 1.2, 1.4, 1.6] for t2 in [0.05, 0.075, 0.1]
+    ] + [(t1, t2) for t1 in [3.5, 4.0, 4.5, 5.0] for t2 in [1.5, 2.0, 2.5]]
+
+
+def build(*, rz=8, shots=22):
+    from pulserver_shuffling.apps.mprage3d_shuffling import mprage3d_shuffling
+
     s = mprage3d_shuffling(
         pp.Opts(),
         n_x=256,
@@ -22,7 +30,7 @@ def build():
         fov_y=0.256,
         fov_z=0.176,
         ry=1,
-        rz=8,
+        rz=rz,
         excitation="nonselective",
         n_acs_y=0,
         n_acs_z=0,
@@ -45,9 +53,9 @@ def build():
     labels = s.evaluate_labels(evolution="adc")
     t, z, y = [np.asarray(labels[k], int) for k in ("ECO", "PAR", "LIN")]
     print(len(t), s.duration()[0], s.definitions, flush=True)
-    assert np.isclose(s.duration()[0], 62.5)
-    assert len(set(zip(z, y))) == len(t) == 5632
-    np.testing.assert_array_equal(t, np.tile(np.arange(256), 22))
+    assert np.isclose(s.duration()[0], 2.5 * (3 + shots))
+    assert len(set(zip(z, y))) == len(t) == 256 * shots
+    np.testing.assert_array_equal(t, np.tile(np.arange(256), shots))
     assert not np.any(labels.get("REF", 0))
     k = np.stack([tab.readout_k(j) for j in range(len(t))]).astype("d")
     k[:, 1] -= (y[:, None] - 128) / 0.256
@@ -100,9 +108,7 @@ def build():
     points = np.array(
         [[4.3, 2.0], [1.2953240042049061, 0.076], [0.887010731267775, 0.071]]
     )
-    train = [
-        (t1, t2) for t1 in [0.65, 0.8, 1.0, 1.2, 1.4, 1.6] for t2 in [0.05, 0.075, 0.1]
-    ] + [(t1, t2) for t1 in [3.5, 4.0, 4.5, 5.0] for t2 in [1.5, 2.0, 2.5]]
+    train = training_points()
     signals = spoiled.signals(s, np.array(train + points.tolist()))
     bank = signals[:, : len(train)]
     _u, sv, _ = np.linalg.svd(bank / np.linalg.norm(bank, axis=0), full_matrices=False)

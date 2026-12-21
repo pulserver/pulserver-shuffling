@@ -40,7 +40,9 @@ def evolution(seq, points, samples):
     a, b = np.array(signals).transpose(1, 0, 2)
     history = []
     mz = np.ones_like(t1)
-    for i in range(25):
+    nshots, extra = divmod(len(seq["t"]), len(tx))
+    assert extra == 0 and nshots > 0
+    for i in range(nshots + 3):
         if i >= 3:
             history.append(a + (b - a) * mz)
         mz = z[0] + (z[1] - z[0]) * mz
@@ -102,17 +104,17 @@ def fourier(img, k0, wave):
     return v.transpose(1, 2, 0)
 
 
-def measure():
+def measure(label="32_8_0"):
     seq = np.load(D / "train2.npz")
     z, y = seq["z"] - 88, seq["y"] - 128
     n = len(seq["wave"])
     fields = np.load("fields.npy", mmap_mode="r")
-    maps = np.load(R / "32_8_0_true.npy", mmap_mode="r")
+    maps = np.load(R / f"{label}_true.npy", mmap_mode="r")
     mask = np.load("mask.npy")
     S = np.load(D / "aligned.npz")["carry"].astype("F").reshape(-1, 3)
     t2 = np.load(D / "signals.npz")["points"][:, 1]
     out = np.lib.format.open_memmap(
-        R / "32_8_0_data.npy", mode="w+", dtype="F", shape=(len(maps), len(z), n)
+        R / f"{label}_data.npy", mode="w+", dtype="F", shape=(len(maps), len(z), n)
     )
     delay = (np.arange(n) - n // 2) * 4.0e-6
     m = np.zeros(shape, "F")

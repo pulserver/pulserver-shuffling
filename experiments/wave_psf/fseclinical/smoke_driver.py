@@ -64,10 +64,13 @@ def run():
             np.save("rx/32_8_0_data.npy", rand(1, 64, 24))
             np.savez("results/aligned.npz", carry=U[None])
             np.save("fields.npy", a)
-            for solver, rank, prior in [
-                ("admm", 2, "shift"),
-                ("fista", 3, "fixed"),
-                ("admm", 2, "wavelet"),
+            np.save("rx/32_16_0_fit.npy", np.ones((16, mask.sum()), "F") / 4)
+            np.save("rx/32_16_0_data.npy", rand(16, 64, 24))
+            for solver, rank, prior, coils in [
+                ("admm", 2, "shift", 1),
+                ("admm", 2, "shift", 16),
+                ("fista", 3, "fixed", 1),
+                ("admm", 2, "wavelet", 1),
             ]:
                 args = configure(
                     Namespace(
@@ -77,7 +80,7 @@ def run():
                         weight=8.0e-5,
                         batch=1,
                         channels=32,
-                        coils=1,
+                        coils=coils,
                         maps="fit",
                         solver=solver,
                         steps=None,

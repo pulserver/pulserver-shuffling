@@ -85,7 +85,8 @@ def run(a):
 
     if a.channels is None:
         a.channels = 32 if a.rank == 2 or (D / "mprage.json").exists() else 16
-    label = f"{a.channels}_8_0"
+    compressed = 16 if a.coils == 16 else 8
+    label = f"{a.channels}_{compressed}_0"
     stats = {
         "args": vars(a),
         "torch": str(torch.__version__),
@@ -95,6 +96,8 @@ def run(a):
     mask = np.load("mask.npy")
     seq = np.load(D / "train2.npz")
     sm = np.load(R / f"{label}_{a.maps}.npy", mmap_mode="r")[: a.coils]
+    if len(sm) != a.coils:
+        raise ValueError("The requested virtual channels are absent from this fixture")
     v = np.zeros((len(sm), *shape), "F")
     v[:, mask] = sm
     U = np.load(D / "basis.npy")[:, : a.rank].copy()
@@ -219,14 +222,11 @@ def run(a):
             for v, r in zip(c, target)
         ]
         ref_path = tag.with_name(tag.name + f"_c{a.steps}.npy")
-        archive = tag.with_name(tag.name + "_planes.npz")
+        default_budget = a.steps == STEPS[a.solver]
+        suffix = "" if default_budget else f"_step{a.steps}"
+        archive = tag.with_name(tag.name + suffix + "_planes.npz")
         compatible = a.solver == "fista" or (a.cg_steps == 4 and a.rho is None)
-        if (
-            compatible
-            and a.coils == 8
-            and a.steps == STEPS[a.solver]
-            and archive.exists()
-        ):
+        if compatible and a.coils == compressed and archive.exists():
             packed = np.zeros((a.rank, *shape), "F")
             packed[:, mask] = c
             sections = np.load(archive)
@@ -241,7 +241,7 @@ def run(a):
                     / np.linalg.norm(sections[key])
                 )
             stats["cpu_plane_relative"] = errors
-        if compatible and a.coils == 8 and ref_path.exists():
+        if compatible and a.coils == compressed and ref_path.exists():
             ref = np.load(ref_path, mmap_mode="r")
             stats["cpu_relative"] = float(np.linalg.norm(c - ref) / np.linalg.norm(ref))
     stats.update(mon.finish())
@@ -253,7 +253,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--device", default="cuda:0")
     p.add_argument("--channels", type=int, choices=[16, 32])
-    p.add_argument("--coils", type=int, choices=range(1, 9), default=8)
+    p.add_argument("--coils", type=int, choices=[*range(1, 9), 16], default=8)
     p.add_argument("--maps", choices=["true", "fit"], default="fit")
     p.add_argument("--batch", type=int, default=1)
     p.add_argument("--explicit", action="store_true")

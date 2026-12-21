@@ -18,7 +18,10 @@ constexpr int K=3;
 constexpr int L=176*256;
 extern "C" int rx_rank(){return K;}
 #ifdef MPRAGE
-constexpr int N=1200,M=5632;
+#ifndef MPRAGE_LINES
+#define MPRAGE_LINES 5632
+#endif
+constexpr int N=1200,M=MPRAGE_LINES;
 #else
 constexpr int N=420,M=9216;
 #endif
