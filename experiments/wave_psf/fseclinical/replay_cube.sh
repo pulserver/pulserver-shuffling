@@ -72,14 +72,14 @@ PY
     m=7424
     extra=()
     case "$d" in
-      full|fullti|fullbase) extra=(--reuse-residual) ;;
+      full|fullti|fullbase|fullmid|psf_nom|psf_shape|psf_tone|psf_shape_gpu|psf_tone_gpu|psf_truth) extra=(--reuse-residual) ;;
       fullthree) rank=3; extra=(--reuse-residual) ;;
       base|weighted|three)
         export WAVE_NZ=176
         n=1200
         m=6656
         if [[ $d == three ]];then rank=3;fi ;;
-      *) echo "Use full, fullbase, fullti, fullthree, base, weighted or three" >&2;exit 1 ;;
+      *) echo "Use full, fullmid, psf_nom, psf_shape, psf_tone, psf_truth, fullbase, fullti, fullthree, base, weighted or three" >&2;exit 1 ;;
     esac
     cd "$d"
     iterations=12
@@ -93,10 +93,11 @@ PY
             -DWAVE_NZ="$WAVE_NZ" -DWAVE_NX="$n" -DMPRAGE_LINES="$m" \
             "$root/rx_cpu.cpp" -o rx_cpu.so -l:libfftw3f.so.3
         python "$root/wave_rx.py" "$rank" 32_16_0
-        if [[ $d == full ]]; then python "$root/csf_drive.py"; fi
+        if [[ $d == full || $d == fullmid ]]; then python "$root/csf_drive.py"; fi
         python "$root/solve_rx.py" 32_16_0 fit "${opts[@]}"
         python "$root/compare_rank.py" 8 12
     else
+        if [[ -n ${SAVE_COEFF:-} ]]; then opts+=(--save-coeff "$SAVE_COEFF"); fi
         python "$root/bench_rx.py" --device "${DEVICE:-cuda:0}" --channels 32 --coils 16 \
             --batch "${BATCH:-1}" --output "${OUTPUT:-rx/gpu.json}" "${opts[@]}"
     fi

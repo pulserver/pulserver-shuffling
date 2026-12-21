@@ -18,7 +18,11 @@ constexpr int K=3;
 #ifndef WAVE_NZ
 #define WAVE_NZ 176
 #endif
-constexpr int L=WAVE_NZ*256;
+#ifndef WAVE_NY
+#define WAVE_NY 256
+#endif
+constexpr int L=WAVE_NZ*WAVE_NY;
+extern "C" int rx_ny(){return WAVE_NY;}
 extern "C" int rx_nz(){return WAVE_NZ;}
 extern "C" int rx_compact(){return 1;}
 extern "C" int rx_rank(){return K;}
@@ -48,8 +52,8 @@ extern "C" void init_rx(){
 #endif
     fx=fftwf_plan_dft_1d(N,a,a,-1,plan_flags);
     hx=fftwf_plan_dft_1d(N,a,a,1,plan_flags);
-    fy=fftwf_plan_dft_2d(WAVE_NZ,256,a,a,-1,plan_flags);
-    hy=fftwf_plan_dft_2d(WAVE_NZ,256,a,a,1,plan_flags);
+    fy=fftwf_plan_dft_2d(WAVE_NZ,WAVE_NY,a,a,-1,plan_flags);
+    hy=fftwf_plan_dft_2d(WAVE_NZ,WAVE_NY,a,a,1,plan_flags);
 }
 // 0 normal, 1 adjoint, 2 forward, 3 Fourier-mode normal. v and out are compact arrays on the support.
 extern "C" void rx(int mode,int nc,int threads,const int *bounds,const int *ix,const int *idx,

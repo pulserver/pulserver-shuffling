@@ -16,7 +16,12 @@ class Wave:
         seq = self.seq = np.load("results/train2.npz")
         t, z, y = [seq[k] for k in ("t", "z", "y")]
         self.sign = 1 - 2 * ((z + y) % 2)
-        idx = ((z - shape[0] // 2) % shape[0]) * 256 + (y - 128) % 256
+        nz, ny, nx = self.mask.shape
+        if nx != 256 or (
+            self.mask.shape != shape and not (ny == nz and ny in (360, 416))
+        ):
+            raise ValueError("Invalid phase-grid dimensions")
+        idx = ((z - nz // 2) % nz) * ny + (y - ny // 2) % ny
         if not (
             t.shape == z.shape == y.shape == (len(t),) and np.unique(idx).size == len(t)
         ):
@@ -25,9 +30,15 @@ class Wave:
         self.lib = ct.CDLL("./rx_cpu.so")
         if not hasattr(self.lib, "rx_compact") or self.lib.rx_compact() != 1:
             raise ValueError("Recompile rx_cpu.cpp for compact workspace storage")
-        if shape[0] != self.lib.rx_nz() or (self.N, self.M) != (
-            self.lib.rx_readout(),
-            self.lib.rx_lines(),
+        compiled_y = self.lib.rx_ny() if hasattr(self.lib, "rx_ny") else 256
+        if (
+            nz != self.lib.rx_nz()
+            or ny != compiled_y
+            or (self.N, self.M)
+            != (
+                self.lib.rx_readout(),
+                self.lib.rx_lines(),
+            )
         ):
             raise ValueError(
                 "Recompile rx_cpu.cpp for this sequence. Use -DMPRAGE for Wave MPRAGE."
@@ -37,8 +48,7 @@ class Wave:
             raise ValueError("Recompile rx_cpu.cpp with -DRANK_TWO for rank two")
         self.U = np.load("results/basis.npy")[:, :rank].copy()
         if (
-            self.mask.shape != shape
-            or self.mask.dtype != bool
+            self.mask.dtype != bool
             or self.U.shape != (256, rank)
             or seq["wave"].shape != (self.N, 2)
         ):
@@ -50,7 +60,13 @@ class Wave:
         ramp = np.exp(
             -2j * np.pi * seq["k0"] * 0.001 * np.where(h < self.N // 2, h, h - self.N)
         )
-        wave = phase(np.fft.ifftshift(seq["wave"], axes=0), shape[0])
+        if ny == 256:
+            wave = phase(np.fft.ifftshift(seq["wave"], axes=0), nz)
+        else:
+            coord = (np.arange(ny) - ny // 2) * (0.256 / ny)
+            k = np.fft.ifftshift(seq["wave"], axes=0)
+            parts = np.exp(-2j * np.pi * k[:, :, None] * coord).astype("F")
+            wave = parts[:, 0, :, None] * parts[:, 1, None, :]
         bounds = np.r_[0, np.cumsum(self.mask.sum(-1).ravel())]
         ix = (np.nonzero(self.mask)[2] - 128) % self.N
         self.nc, p = maps.shape

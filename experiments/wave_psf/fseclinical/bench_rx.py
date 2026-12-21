@@ -94,22 +94,26 @@ def run(a):
     }
     t = timer()
     mask = np.load("mask.npy")
+    grid = getattr(a, "phase_grid", False)
+    geom = mask.shape if grid else shape
+    if grid and geom not in [(256, 256, 256), (360, 360, 256), (416, 416, 256)]:
+        raise ValueError("Invalid phase grid")
     seq = np.load(D / "train2.npz")
     sm = np.load(R / f"{label}_{a.maps}.npy", mmap_mode="r")[: a.coils]
     if len(sm) != a.coils:
         raise ValueError("The requested virtual channels are absent from this fixture")
-    v = np.zeros((len(sm), *shape), "F")
+    v = np.zeros((len(sm), *geom), "F")
     v[:, mask] = sm
     U = np.load(D / "basis.npy")[:, : a.rank].copy()
     tag = result_stem(label, a.maps, a.solver, a.rank, a.prior, a.weight)
-    term = build_prior((a.rank, *shape), a.weight, a.prior)
+    term = build_prior((a.rank, *geom), a.weight, a.prior)
     y0 = np.load(R / f"{label}_data.npy", mmap_mode="r")[: a.coils]
     shots = len(seq["t"]) // len(U)
     readout = len(seq["wave"])
     np.testing.assert_array_equal(seq["t"], np.tile(np.arange(len(U)), shots))
-    if len(np.unique(seq["z"] * shape[1] + seq["y"])) != shots * len(U):
+    if len(np.unique(seq["z"] * geom[1] + seq["y"])) != shots * len(U):
         raise ValueError("This benchmark requires unique phase locations")
-    step, rho = settings(U, seq, sm, shape[0] * shape[1], a.rho)
+    step, rho = settings(U, seq, sm, geom[0] * geom[1], a.rho)
     stats.update(weight=a.weight, bart_weight=term.weight, shots=shots, readout=readout)
     if a.solver == "admm":
         stats["rho"] = rho
@@ -135,11 +139,13 @@ def run(a):
     maps = torch.from_numpy(v).to(dev)
     support = torch.from_numpy(mask).to(dev)
     cal = bt.linop.WaveCalibration.from_trajectory(
-        seq["wave"], shape, (shape[0] * 0.001, shape[1] * 0.001)
+        seq["wave"],
+        geom,
+        (0.256, 0.256) if grid else (shape[0] * 0.001, shape[1] * 0.001),
     )
     op = bt.linop.WaveSense(
         maps,
-        (a.rank, *shape),
+        (a.rank, *geom),
         readout=readout,
         centred=True,
         calibration=cal,
@@ -228,6 +234,14 @@ def run(a):
         t = timer()
         c = x.cpu().numpy()[:, mask]
         stats["return_and_pack_s"] = timer() - t
+        if getattr(a, "save_coeff", None):
+            np.save(a.save_coeff, c)
+        if grid:
+            if not getattr(a, "save_coeff", None):
+                raise ValueError("Grid runs need --save-coeff for common-band scoring")
+            stats.update(mon.finish())
+            Path(a.output).write_text(json.dumps(stats, indent=2))
+            return
         S = np.load(D / "aligned.npz")["carry"].astype("F").mean(0)
         fields = np.load("fields.npy", mmap_mode="r")[:, mask]
         target = (U.conj().T @ S) @ fields
@@ -257,7 +271,7 @@ def run(a):
         archive = tag.with_name(tag.name + suffix + "_planes.npz")
         compatible = a.solver == "fista" or (a.cg_steps == 4 and a.rho is None)
         if compatible and a.coils == compressed and archive.exists():
-            packed = np.zeros((a.rank, *shape), "F")
+            packed = np.zeros((a.rank, *geom), "F")
             packed[:, mask] = c
             sections = np.load(archive)
             errors = {}
@@ -286,6 +300,8 @@ if __name__ == "__main__":
     p.add_argument("--coils", type=int, choices=[*range(1, 9), 16], default=8)
     p.add_argument("--maps", choices=["true", "fit"], default="fit")
     p.add_argument("--batch", type=int, default=1)
+    p.add_argument("--save-coeff")
+    p.add_argument("--phase-grid", action="store_true")
     p.add_argument("--explicit", action="store_true")
     p.add_argument("--reuse-residual", action="store_true")
     options(p)
