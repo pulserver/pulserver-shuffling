@@ -27,27 +27,38 @@ The optional reconstruction uses BlochSim for the temporal dictionary and
 BARTorch for NLINV, WaveSense, shifted locally low-rank regularization and
 ADMM. The sequence plugins have no additional dependencies.
 
-The draft requires [BARTorch #242](https://github.com/pulserver/bartorch/pull/242).
-Its commits on top of v0.0.62 change Python, documentation and tests only.
-For local GPU evaluation, use the matching 0.0.62 binary wheels with the
-Python sources of that revision. Run from this checkout in a clean Linux
-environment with CUDA-enabled PyTorch. The example uses CUDA 12. Use the
-extra corresponding to the CUDA major version of PyTorch.
+The reconstruction extra requires a BARTorch release containing
+[ShflPSF and the ADMM inner tolerance](https://github.com/pulserver/bartorch/pull/242).
+With that release, install `python -m pip install -e '.[dev,reconstruction]'`
+and the matching BARTorch CUDA extra for GPU use.
+
+### Testing before the BARTorch release
+
+The calibration changes use the native ABI of v0.0.62. For a reproducible
+pre-release test, use that version's binary wheels with the pinned Python
+sources below. Use a clean Linux environment with CUDA-enabled PyTorch.
+Run from the Shuffling checkout. Select the CUDA extra matching the major
+version of PyTorch's CUDA runtime.
 
 ```bash
-python -m pip install -e '.[dev,reconstruction]' 'bartorch[cu12]==0.0.62' \
+python -m pip install -e '.[dev]' 'bartorch[cu12]==0.0.62' \
     blochsim==0.0.36 pulserver==0.4.81 pypulseqpp==0.0.109 nvidia-ml-py
-git clone --branch codex/torch-shuffling-calibration https://github.com/pulserver/bartorch.git ../bartorch-shfl
-git -C ../bartorch-shfl checkout --detach 424402a8b15f893fc47e054b394bc3a4e8197e3b
+git clone https://github.com/pulserver/bartorch.git ../bartorch-shfl
+git -C ../bartorch-shfl checkout --detach 0dec022988479bfe12cbb507932d73a1720229ed
 export PYTHONPATH="$(realpath ../bartorch-shfl/src):$(pwd)/src${PYTHONPATH:+:$PYTHONPATH}"
 python -c 'import bartorch as b; print(b.__file__, b.cuda_available(), b.linop.WaveCalibration.from_shuffling)'
 python -m pytest -q tests/test_wave_reconstruction.py ../bartorch-shfl/tests/test_shflpsf.py ../bartorch-shfl/tests/test_admm_cg_tol.py
 ```
 
 For a CPU run install `bartorch==0.0.62` without the CUDA extra. Before
-changing PYTHONPATH set `BARTORCH_LIBRARY` to the absolute path of the wheel's
-`libbartorch.so`. Remove the source override once a release provides both
-`WaveCalibration.from_shuffling` and `ADMMBlock(cg_tol=...)`.
+changing PYTHONPATH, tell the source checkout where to find the native
+library from the installed wheel.
+
+```bash
+export BARTORCH_LIBRARY="$(python -c 'import bartorch, pathlib; print(pathlib.Path(bartorch.__file__).with_name("libbartorch.so"))')"
+```
+
+Use a fresh shell when switching back to a released installation.
 
 ### Inputs and conventions
 
