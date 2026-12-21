@@ -15,6 +15,7 @@ dependencies = ["pulserver", "pypulseqpp", "numpy"]
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff"]
+reconstruction = ["blochsim>=0.0.36", "bartorch>0.0.62", "torch"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
