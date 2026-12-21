@@ -74,13 +74,30 @@ def errors():
     return stats
 
 
+def paired():
+    # Run inside psf_truth after both solves have finished.
+    f = Path("r2/shift_2_32_16_0_fit_admm_c12.npy")
+    a, b = np.load(Path("../psf_refine") / f), np.load(f)
+    u = np.load("results/basis.npy")
+
+    def rel(x, y):
+        return float(100 * np.linalg.norm(abs(x) - abs(y)) / np.linalg.norm(abs(y)))
+
+    return {
+        "coeff_pct": [rel(x, y) for x, y in zip(a, b, strict=True)],
+        "ti_pct": {j: rel(u[j] @ a, u[j] @ b) for j in (2, 31, 48, 128)},
+    }
+
+
 if __name__ == "__main__":
     import sys
 
     p = Path("central_cpu.json")
     out = json.loads(p.read_text()) if p.exists() else {}
     for arg in sys.argv[1:]:
-        data = {"mode": mode, "central": central, "errors": errors}[arg]()
+        data = {"mode": mode, "central": central, "errors": errors, "paired": paired}[
+            arg
+        ]()
         print(arg, data, flush=True)
         out[arg] = data
         p.write_text(json.dumps(out, indent=2))
