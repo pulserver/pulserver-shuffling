@@ -82,7 +82,9 @@ PY
       *) echo "Use full, fullbase, fullti, fullthree, base, weighted or three" >&2;exit 1 ;;
     esac
     cd "$d"
-    opts=(--rank "$rank" --steps 12 --prior shift --weight 2e-5 --solver admm --cg-steps 4 "${extra[@]}")
+    iterations=12
+    if [[ $action == gpu ]]; then iterations=${GPU_STEPS:-12}; fi
+    opts=(--rank "$rank" --steps "$iterations" --prior shift --weight 2e-5 --solver admm --cg-steps 4 "${extra[@]}")
     if [[ $action == cpu ]];then
         flag=()
         if [[ $rank == 2 ]];then flag=(-DRANK_TWO);fi
@@ -102,6 +104,7 @@ PY
   check)
     python "$root/verify_cube.py"
     python "$root/show_cube.py"
+    if [[ -f counter/paired.npz ]]; then python "$root/show_csf_pair.py"; fi
     ;;
   *) echo "Use sequence, full, frozen, matched, cpu, gpu or check" >&2;exit 1 ;;
 esac

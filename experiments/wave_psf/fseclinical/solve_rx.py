@@ -36,6 +36,7 @@ def solve(
     rank=2,
     prior="shift",
     reuse_residual=False,
+    transform_data=None,
 ):
     steps = STEPS[solver] if steps is None else steps
     tag = f"{label}_{arm}"
@@ -45,7 +46,12 @@ def solve(
     tag = result_stem(label, arm, solver, rank, prior, lam)
     tag.parent.mkdir(exist_ok=True)
     t0 = time.perf_counter()
-    y = op.load(label)
+
+    def load():
+        data = op.load(label)
+        return data if transform_data is None else transform_data(op, data)
+
+    y = load()
     y2 = inner(y, y)
     b = op.apply(1, y=y)
     del y
@@ -122,7 +128,7 @@ def solve(
         print("Residual drift", info["residual_drift_over_rhs"], flush=True)
         assert info["residual_drift_over_rhs"] < 5.0e-5
     resid = op.apply(2, x=z)
-    resid -= op.load(label)
+    resid -= load()
     info["residual_pct"] = float(100 * np.sqrt(inner(resid, resid) / max(y2, 1.0e-30)))
     info["normal_calls"] = calls
     tag.with_name(tag.name + "_solver.json").write_text(json.dumps(info, indent=2))

@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 import numpy as np
-
 from fit_basis import fit
 from show_cube import arms, frames, load, ranks
 from tissue_fit import tissue
@@ -12,6 +11,23 @@ from tissue_fit import tissue
 
 def get(p):
     return json.loads(Path(p).read_text())
+
+
+def projection_check():
+    """Complex temporal errors, using our training bank and independent signal pools."""
+    bank = np.load("full/bank.npy").astype("D")
+    pools = np.load("full/results/aligned.npz")["carry"].mean(0)
+    signals = np.column_stack((bank, pools))
+    for arm in ("fullbase", "fullti", "full", "fullthree", "rank4"):
+        u = (
+            fit(bank, 4, False)[0]
+            if arm == "rank4"
+            else np.load(arm + "/results/basis.npy")
+        )
+        u = u.astype("D")
+        e = np.linalg.norm(signals - u @ (u.conj().T @ signals), axis=0)
+        err = 100 * e / np.linalg.norm(signals, axis=0)
+        yield arm, [err[:18].max(), err[18:30].max(), *err[30:]]
 
 
 def run():
@@ -86,6 +102,8 @@ def run():
                 100 * row["recovered"]["gm_minus_wm"] / row["reference"]["gm_minus_wm"],
             )
         print(nm, "pooled", d["score"]["series"], "coefficients", d["coefficients"])
+    for name, errs in projection_check():
+        print(name, "max tissue, max long T1, CSF, GM, WM (%)", np.round(errs, 3))
     assert max(get("full/rx/checks2.json").values()) < 2e-6
     assert max(get("full/gre_check.json")["dft_errors"]) < 1e-5
     assert get("full/direct.json")["relative"] < 5e-6
@@ -96,6 +114,42 @@ def run():
         < 1.0e-5
     )
     assert get("full/csf_drive.json")["far_count"] == load("full")["counts"]["tissue"]
+    if Path("counter/paired.json").is_file():
+        scores = get("counter/paired.json")["metrics"]
+        phys = load("full")
+        original = get("full/r2/shift_2_32_16_0_fit_admm_solver.json")
+        control = get("counter/r2/shift_2_32_16_0_fit_admm_solver.json")
+        for key in ("weight", "rank", "solver", "kind", "rho", "cg", "normal_calls"):
+            assert original[key] == control[key]
+        assert control["residual_drift_over_rhs"] < 5e-5
+        assert scores["far"]["count"] == phys["counts"]["tissue"]
+        assert (
+            scores["far"]["count"]
+            >= scores["zero_csf"]["count"]
+            >= scores["deep"]["count"]
+            > 0
+        )
+        np.testing.assert_allclose(
+            scores["far"]["pooled"][1],
+            phys["regions"]["tissue_gt3mm"]["series"],
+            atol=2e-4,
+        )
+        for key, value in scores["far"]["frames"].items():
+            np.testing.assert_allclose(
+                value[1], phys["frames"][key]["tissue"], atol=2e-4
+            )
+        for region in scores.values():
+            for change, x, y in [region["pooled"], *region["frames"].values()]:
+                assert abs(x - y) - 1e-5 <= change <= x + y + 1e-5
+            for p50, p95, p99 in region[
+                "paired_percentiles_50_95_99_pct_reference_rms"
+            ].values():
+                assert 0 <= p50 <= p95 <= p99
+        with np.load("counter/paired.npz") as ctrl:
+            assert ctrl["axc"].shape == phys["axc"].shape
+            assert np.isfinite(ctrl["axc"]).all()
+            np.testing.assert_array_equal(ctrl["zero"][phys["axf"][0] > 0], False)
+        print("Paired control verified", scores["zero_csf"]["pooled"])
     check = get("full/history.json")
     assert check["relative_pass"] == (max(check["relative"]) < 1.0e-5)
     if not check["relative_pass"]:
