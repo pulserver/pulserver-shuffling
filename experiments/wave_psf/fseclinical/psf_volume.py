@@ -21,14 +21,16 @@ def estimate(folder, checkpoint):
     x[m] = c[0]
     planes = [x[:, 128, :], x[128]]
     result = {}
-    for kind in ["tone", "shape"]:
+    for label in ["full_shape", "crop_shape", "tone", "shape"]:
+        kind = label.split("_")[-1]
+        window = label.split("_")[0] if "_" in label else "inside"
         delta = []
         stats = []
         for i, p in enumerate(planes):
-            d, info = fit(p, nom[:, i], seq["k0"], kind)
+            d, info = fit(p, nom[:, i], seq["k0"], kind, window=window)
             delta.append(d)
             stats.append(info)
-        result[kind] = (nom + np.column_stack(delta), stats)
+        result[label] = (nom + np.column_stack(delta), stats)
     return result, planes, nom
 
 
@@ -44,6 +46,8 @@ def run(tag="cpu", steps=12, save=True):
             planes[f"{folder}_{i}"] = p
         if folder == "psf_nom" and save:
             for name, (wave, _) in fitted.items():
+                if name not in ("tone", "shape"):
+                    continue
                 create(
                     "psf_" + name + ("_gpu" if tag == "gpu" else ""), wave, "psf_truth"
                 )

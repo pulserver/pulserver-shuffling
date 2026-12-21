@@ -29,7 +29,7 @@ bash a40_next.sh grid 2>&1 | tee grid.log
 
 Each command starts separate processes in sequence. The convergence study runs 24 and 48 updates from zero. Compare their change with the 12-update gap between ranks and the provisional agreement limits above. Compare frame 31 at 285.2 ms and frame 48 at 428 ms separately from the four published TIs. The scoring pass computes all 256 TIs, regional errors and three orthogonal coefficient planes after GPU timing.
 
-The PSF study regenerates data with 14 and 8 µs delays and −4% and +4% gain changes in z and y. It fits the first coefficient on orthogonal central planes, using the nominal run for the zero-error control. It then repeats the inversion using both blind estimates and the known injected trajectory. The latter is a simulation-only upper reference. CPU and GPU blind fits have distinct output directories.
+The PSF study regenerates data with 14 and 8 µs delays and −4% and +4% gain changes in z and y. It fits the first coefficient on orthogonal central planes, using the nominal run for the zero-error control. It repeats the inversion with the first waveform estimate, fits the residual response on its new first coefficient, and reconstructs again. The fifth-harmonic estimate reached the search boundary in the CPU study. Set HARMONIC_CONTROL=1 to run that optional negative control. The default comparison finishes with the known injected trajectory. The latter is a simulation-only upper reference. CPU and GPU blind fits have distinct output directories.
 
 The grid study generates a separate matched pair with piecewise-constant 1 mm voxels in the two phase directions. It reconstructs the same data at 256 and 360 phase samples per axis and scores the common 256 bandwidth. Run the two grids at the same outer budget. To repeat with more steps use GPU_STEPS=24 or 48. The standalone command after initial preparation is GPU_STEPS=24 bash run_grid.sh gpu 360. Inspect the 256 result before interpreting 360. More unknowns, different physical LLR patch sizes and the penalty rule affect the comparison.
 
@@ -38,7 +38,7 @@ The grid study generates a separate matched pair with piecewise-constant 1 mm vo
 Keep the coefficient arrays locally. Return the small files and logs from this command for analysis.
 
 ~~~bash
-find . -type f \( -name 'gpu_*.json' -o -name 'score_*.json' -o -name 'planes_*.npz' -o -name 'volume_psf_gpu.*' -o -name 'grid_gpu_*.json' -o -name 'grid_gpu_*.npz' -o -name '*.log' -o -name 'gpu_packages.txt' \) -print0 | tar -czf wave-gpu-results.tar.gz --null -T -
+find . -type f \( -name 'gpu_*.json' -o -name 'score_*.json' -o -name 'planes_*.npz' -o -name 'volume_psf_gpu.*' -o -name 'transfer_gpu.json' -o -name 'volume_refined_gpu.json' -o -name 'transfer_refined_gpu.json' -o -name 'grid_gpu_*.json' -o -name 'grid_gpu_*.npz' -o -name '*.log' -o -name 'gpu_packages.txt' \) -print0 | tar -czf wave-gpu-results.tar.gz --null -T -
 ~~~
 
 The monolithic grid PSF alone uses 1.31 GB in complex64 at 360² × 1,260. A dense set of 16 complex64 maps uses 4.25 GB on this grid. The process also needs the measurements, iterative solver, FFT and native-library workspaces. Treat NVML polling as a lower bound. Confirm peak memory externally before trying the T4. Do not infer the final inline latency from the solver timer. Calibration, initialization, transfer, synthesis and scanner export need separate measurements.

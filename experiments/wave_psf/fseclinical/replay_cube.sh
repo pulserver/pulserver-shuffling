@@ -72,7 +72,7 @@ PY
     m=7424
     extra=()
     case "$d" in
-      full|fullti|fullbase|fullmid|psf_nom|psf_shape|psf_tone|psf_shape_gpu|psf_tone_gpu|psf_truth) extra=(--reuse-residual) ;;
+      full|fullti|fullbase|fullmid|psf_nom|psf_shape|psf_tone|psf_refine|psf_refine_gpu|psf_shape_gpu|psf_tone_gpu|psf_truth) extra=(--reuse-residual) ;;
       fullthree) rank=3; extra=(--reuse-residual) ;;
       base|weighted|three)
         export WAVE_NZ=176

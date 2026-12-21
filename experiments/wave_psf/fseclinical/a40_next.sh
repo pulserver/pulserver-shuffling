@@ -14,7 +14,7 @@ case "${1:-help}" in
     sha256sum --quiet -c SHA256SUMS
     python check_reuse.py
     python check_shift.py
-    python -m unittest test_llr_solver
+    python -m unittest test_llr_solver test_next
     python smoke_driver.py
     bash replay_cube.sh frozen
     bash prepare_mid.sh
@@ -38,7 +38,13 @@ case "${1:-help}" in
     WAVE_NZ=256 python psf_inputs.py
     arm psf_nom 12
     python psf_volume.py --tag gpu
-    for d in psf_shape_gpu psf_tone_gpu psf_truth; do arm "$d" 12; done
+    python -c "from psf_transfer import test; test('volume_psf_gpu.json','transfer_gpu.json')"
+    arm psf_shape_gpu 12
+    python psf_refine.py gpu
+    arm psf_refine_gpu 12
+    arm psf_truth 12
+    # The harmonic fit hit a search bound under stress. Keep it as an optional negative control.
+    if [[ ${HARMONIC_CONTROL:-0} == 1 ]]; then arm psf_tone_gpu 12; fi
     ;;
   *) echo "Use prepare, parity, convergence, grid or psf" >&2; exit 2 ;;
 esac

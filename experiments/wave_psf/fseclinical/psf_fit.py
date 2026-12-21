@@ -76,7 +76,7 @@ def response(k, kind):
     )
 
 
-def fit(a, k, k0, kind="shape", stride=3):
+def fit(a, k, k0, kind="shape", stride=3, window="full"):
     # Fix the perpendicular plane at the true origin. No offset parameter.
     line = (np.arange(len(a)) - len(a) // 2) * 0.001
     f = response(k, kind)
@@ -85,13 +85,24 @@ def fit(a, k, k0, kind="shape", stride=3):
     ]
     spec = fft.ifftshift(echo(a[keep] / np.linalg.norm(a), k0, len(k)), axes=-1)
 
+    if window not in ("full", "crop", "inside"):
+        raise ValueError(window)
+    active = abs(a[keep]) > 0
+    start = (len(k) - a.shape[1]) // 2
+    end = start + a.shape[1]
+
     def cost(p):
         d = f(p)
         d = fft.ifftshift(d - d.mean())
         x = fft.ifft(
             spec * np.exp(2j * np.pi * line[keep, None] * d), axis=-1, norm="ortho"
         )
-        return float(np.tanh(50 * abs(x - np.roll(x, 1, axis=-1))).sum() / 2)
+        grad = abs(x - np.roll(x, 1, axis=-1))
+        if window != "full":
+            grad = fft.fftshift(grad, axes=-1)[:, start:end]
+            if window == "inside":
+                grad = grad[active]
+        return float(np.tanh(50 * grad).sum() / 2)
 
     init = np.array([[0.0, 0.0], [0.25, 0], [0, 0.25]])
     # Same cost and number of parameters in both arms.
