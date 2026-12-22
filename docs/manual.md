@@ -12,6 +12,60 @@ identifying its echo or train position.
 Both entries install sequences only. The package's temporal-basis and Wave
 reconstruction functions are an offline Python interface.
 
+## FSE shuffling acquisition
+
+The `fse3d_shuffling` sequence excites a slab and acquires a variable-refocusing
+echo train. Complementary subsets of the phase/partition plane are assigned
+to different echoes. Each readout's `ECO` label identifies its echo position,
+so reconstruction can model the changing signal through the train instead of
+treating every view as having one contrast.
+
+Prescribe the volume, echo-train length and refocusing train before selecting
+acceleration. Use the actual refocusing angles, startup echoes and echo spacing
+to build the BlochSim signal dictionary. A low-rank basis represents those
+echo signals; reconstruction estimates coefficient volumes, from which the
+chosen echo contrasts are synthesized. A coefficient image is not itself a
+T2-weighted image or a quantitative T2 map.
+
+The FSE example is a small volume with ordinary encoding. Its Wave variant
+adds oscillating readout gradients. Use the matching trajectory and calibration
+for that variant and retain the calibration/reference readouts separately
+from imaging samples.
+
+## MPRAGE shuffling acquisition
+
+The `mprage3d_shuffling` sequence repeats inversion preparation, a spoiled
+gradient-echo train and recovery. Complementary views are assigned to positions
+within the train, with `ECO` identifying that position. The signal depends on
+inversion timing, flip history, dummy inversions and recovery between shots.
+Prescribe those together with the volume and sampling pattern.
+
+Build the temporal dictionary from that acquisition history, including any
+preceding preparation whose longitudinal state is carried into the scan.
+Reconstruct coefficient volumes and synthesize the desired inversion-time
+contrasts from the same basis. Early inversion-time images can have weak or
+sign-changing tissue signal; inspect those images alongside coefficient
+residuals and calibration rather than interpreting a coefficient as a contrast.
+
+The ordinary and Wave MPRAGE examples use separate prescriptions. A Wave
+acquisition requires its played waveform and delay/gain calibration, not just
+the nominal amplitude and number of cycles.
+
+## Reconstruction inputs and outputs
+
+Keep complex coil data, receive calibration, trajectory and the `ECO`, `PAR`
+and `LIN` labels from the same acquisition. Remove dummies and reference scans
+before `pack_views`; it expects phase-corrected imaging data in centred,
+unitary-FFT units. Use NLINV receive maps and the selected temporal basis with
+the BARTorch encoding and LLR-regularized ADMM solve. The result is a set of
+complex coefficient volumes plus any synthesized contrast volumes.
+
+The package provides this reconstruction as an offline Python interface.
+The installer supplies no streaming reconstruction entry. On the scanner,
+retain raw data for the offline workflow or configure a separately validated
+streaming implementation. The reconstruction note contains the full array
+conventions and the replay commands for the archived study.
+
 ## Installation
 
 Install between exams, using the account that owns the Pulserver interpreter.
@@ -37,6 +91,30 @@ An occupied index is refused. Choose another index, or add `--replace` to replac
 its sequence/reconstruction pairing. For a sequence-only entry, replacement also
 removes the old reconstruction link: configure the required reconstruction before
 using that slot.
+
+## Example protocols
+
+The bundle includes small-matrix starting prescriptions for each sequence.
+Their source is in `examples/protocols/`; the build resolves the complete
+parameter listing and records its units. The installed copy is
+`BASE/plugins/{{package}}/{{version}}/example-protocols.json`.
+
+With an interpreter that includes `install_plugin_protocols.py`, installation
+adds the selected sequence's examples to the scanner protocol library at the
+chosen index and runs the protocol-registration command. The examples appear
+in the same category as the interpreter's Pulserver-Example protocol, with
+their acquisition name and index in the title. Open the example, select the
+site's coil and prescribe its position and coverage before Save Rx and prescan.
+
+An older interpreter still receives the portable prescriptions; update its
+protocol-import helper to add them to the native library. `--protocol-template`
+selects another compatible site-exported template. Site protocols without the
+installer's ownership marker are preserved. Replacing a slot retires its old
+managed examples, keeping a recoverable backup.
+
+These are starting prescriptions for functional checks, not clinical protocols.
+The scanner evaluates the timing and hardware limits when the series is opened
+and when Save Rx prepares the acquisition.
 
 ## Use on the scanner
 
@@ -91,4 +169,3 @@ Software tests check packaging and plugin behaviour. Validate timing, scanner
 playback and reconstruction for the prescribed protocol at the site; a successful
 installation is not a scanner acceptance test.
 
-MIT licence. Third-party software and datasets retain their own terms.

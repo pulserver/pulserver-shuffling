@@ -8,6 +8,7 @@ on:
       - "sequences/**"
       - "recon/**"
       - "tests/**"
+      - "examples/**"
       - "docs/manual.md"
       - "pyproject.toml"
       - "plugin-release.json"

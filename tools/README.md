@@ -23,3 +23,12 @@ The build checks the PDF's release filename, version and declared plugin names
 with pypdf. Review rendered pages when changing manual wording or layout.
 
 The numerical acquisition tests and site scanner acceptance remain separate.
+
+Each sequence entry has a portable starting prescription under
+`examples/protocols/`. The build resolves it through the current plugin listing,
+checks exposed parameters and ranges, and bundles the values and units as
+`protocols/examples.json`. The installer retains these with its manual and
+passes the selected entry and index to the interpreter's
+`bin/install_plugin_protocols.py` when available. That scanner-specific helper
+uses the installed native protocol template and registers the generated
+examples; public plugin repositories do not contain native protocol exports.

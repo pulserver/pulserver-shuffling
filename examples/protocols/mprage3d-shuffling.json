@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "name": "mprage3d-shuffling",
+  "plugin": "mprage3d_shuffling",
+  "title": "mprage3d_shuffling",
+  "description": "Shuffled MPRAGE train positions; retain ECO labels for temporal reconstruction.",
+  "sequence_type": "gradient_echo",
+  "options": {},
+  "parameters": {
+    "nx": 64,
+    "ny": 32,
+    "nslices": 8
+  }
+}

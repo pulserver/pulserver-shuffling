@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "name": "fse3d-shuffling",
+  "plugin": "fse3d_shuffling",
+  "title": "fse3d_shuffling",
+  "description": "Shuffled FSE echoes; retain ECO labels for temporal-subspace reconstruction.",
+  "sequence_type": "spin_echo",
+  "options": {},
+  "parameters": {
+    "nx": 64,
+    "ny": 32,
+    "nslices": 8
+  }
+}
