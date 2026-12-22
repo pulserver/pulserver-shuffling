@@ -25,13 +25,14 @@ def inline(text):
 def render(source, destination, version):
     styles = getSampleStyleSheet()
     styles.add(ParagraphStyle("Prose", fontName="Helvetica", fontSize=9.5,
-                              leading=14, spaceAfter=8, alignment=TA_JUSTIFY))
+                              leading=13, spaceAfter=6, alignment=TA_JUSTIFY))
     styles.add(ParagraphStyle("Cell", fontSize=8, leading=11))
     styles.add(ParagraphStyle("CodeBlock", fontName="Courier", fontSize=7.5,
                               leading=11, backColor=colors.HexColor("#f1f5f6"),
                               borderPadding=8, spaceBefore=5, spaceAfter=12))
     for level in (1, 2, 3):
         styles[f"Heading{level}"].textColor = colors.HexColor("#174d58")
+        styles[f"Heading{level}"].keepWithNext = True
     story = []
     lines = source.read_text().splitlines()
     i = 0
@@ -62,8 +63,8 @@ def render(source, destination, version):
                 ("LINEBELOW", (0, 0), (-1, 0), 0.6, colors.HexColor("#82a4aa")),
                 ("LEFTPADDING", (0, 0), (-1, -1), 7),
                 ("RIGHTPADDING", (0, 0), (-1, -1), 7),
-                ("TOPPADDING", (0, 0), (-1, -1), 6),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
             ]))
             story.extend([table, Spacer(1, 10)])
             continue
