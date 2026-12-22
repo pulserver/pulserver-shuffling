@@ -1,0 +1,47 @@
+name: Build plugin assets
+description: Test declared plugins and build their release assets
+inputs:
+  test-path:
+    description: Plugin contract test module
+    required: true
+  version:
+    description: Release tag; empty uses the package version
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.10"
+        cache: pip
+        cache-dependency-path: requirements-release.txt
+    - name: Install release environment
+      shell: bash
+      run: |
+        python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+        python -m pip install . -r requirements-release.txt pytest build "reportlab>=4,<5" tomli
+    - name: Check packaging and plugin contracts
+      shell: bash
+      env:
+        TEST_PATH: ${{ inputs.test-path }}
+      run: |
+        python tools/test_release_tools.py
+        python -m pytest -q "$TEST_PATH"
+        python tools/check_plugins.py
+    - name: Build and verify assets
+      shell: bash
+      env:
+        RELEASE_TAG: ${{ inputs.version }}
+      run: |
+        version="$(python -c 'import tomli; print(tomli.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+        if [ -n "$RELEASE_TAG" ]; then
+          version="${RELEASE_TAG#v}"
+        fi
+        python tools/manual_pdf.py docs/manual.md build/manual.pdf --version "$version"
+        python -m build --wheel --outdir dist/wheels
+        wheel="$(find dist/wheels -maxdepth 1 -name '*.whl' -print)"
+        test "$(printf '%s\n' "$wheel" | wc -l)" -eq 1
+        python tools/plugin_release.py --wheel "$wheel" --manual build/manual.pdf \
+          --version "$version" --commit "$(git rev-parse HEAD)" --output dist/release
+        python tools/check_archive.py dist/release/*.run
