@@ -1,0 +1,16 @@
+{
+  "name": "pulserver-shuffling",
+  "imports": [
+    "pulserver_shuffling"
+  ],
+  "plugins": [
+    {
+      "name": "fse3d_shuffling",
+      "sequence": "sequences/fse3d_shuffling.py"
+    },
+    {
+      "name": "mprage3d_shuffling",
+      "sequence": "sequences/mprage3d_shuffling.py"
+    }
+  ]
+}
