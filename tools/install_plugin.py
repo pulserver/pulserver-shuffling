@@ -114,6 +114,7 @@ def main(argv=None):
     parser.add_argument("--index", type=int, required=True)
     parser.add_argument("--plugin")
     parser.add_argument("--replace", action="store_true")
+    parser.add_argument("--protocol-template", type=Path)
     args = parser.parse_args(argv)
     payload = Path(__file__).resolve().parent
     manifest, base, selected, links, occupied, psd = install_plan(
@@ -152,6 +153,8 @@ def main(argv=None):
     record.mkdir(parents=True, exist_ok=True)
     for name in ("manual.pdf", "manual.md", "manifest.json", "LICENSE"):
         shutil.copyfile(payload / name, record / name)
+    examples = payload / manifest["example_protocols"]
+    shutil.copyfile(examples, record / "example-protocols.json")
     for source, target, _ in links:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
@@ -172,6 +175,17 @@ def main(argv=None):
                 link.unlink()
             link.symlink_to(target)
     print(f"Installed {selected['name']} at index {args.index}; manual: {record / 'manual.pdf'}")
+    helper = base / "bin/install_plugin_protocols.py"
+    if helper.is_file():
+        protocol_command = [python, str(helper), "--examples", str(record / "example-protocols.json"),
+                            "--plugin", selected["name"], "--index", str(args.index), "--root", str(args.root)]
+        if args.protocol_template:
+            protocol_command.extend(["--template", str(args.protocol_template)])
+        result = subprocess.run(protocol_command, check=False)
+        if result.returncode:
+            print("WARNING: plugin installed, but example protocol import failed; see the installed manual.")
+    else:
+        print("Example prescriptions saved; update the interpreter to import them into the scanner protocol library.")
     if not selected.get("recon"):
         print("No reconstruction entry installed. Configure the reconstruction required by the manual.")
     print("The next prescription starts the design service. Restart any separately managed reconstruction service.")

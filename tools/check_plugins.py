@@ -7,6 +7,8 @@ from pathlib import Path
 from pulserver.design import load_sequence_plugin
 from pulserver.recon import load_recon_plugin
 
+from build_examples import resolve_examples
+
 
 root = Path.cwd()
 config = json.loads((root / "plugin-release.json").read_text())
@@ -24,3 +26,6 @@ for entry in config["plugins"]:
     if entry.get("recon"):
         load_recon_plugin(root / entry["recon"])
 print(f"Loaded {len(config['plugins'])} plugin entries")
+examples = resolve_examples(root, config, load_sequence_plugin)
+(root / "build/examples.json").write_text(json.dumps(examples, indent=2) + "\n", encoding="utf-8")
+print(f"Validated {len(examples['examples'])} example prescriptions")

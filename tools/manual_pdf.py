@@ -18,16 +18,30 @@ from reportlab.platypus import (
 
 
 def inline(text):
+    """Return PDF paragraph markup for inline Markdown."""
     text = html.escape(text)
     text = re.sub(r"\[([^]]+)\]\(([^)]+)\)", r'<a href="\2" color="#1a6470">\1</a>', text)
     text = re.sub(r"`([^`]+)`", r'<font name="Courier">\1</font>', text)
     return re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", text)
 
 
-def render(source, destination, version):
+def render(source, destination, version, package=None):
+    """Write a release PDF with resolved filenames and version fields.
+
+    Parameters
+    ----------
+    source : pathlib.Path
+        Markdown manual source.
+    destination : pathlib.Path
+        PDF output path.
+    version : str
+        Package version, optionally prefixed by ``v``.
+    package : str or None
+        Distribution name; None reads the plugin configuration.
+    """
     version = version.removeprefix("v")
     config = source.parent.parent / "plugin-release.json"
-    package = json.loads(config.read_text(encoding="utf-8"))["name"] if config.is_file() else source.stem
+    package = package or (json.loads(config.read_text(encoding="utf-8"))["name"] if config.is_file() else source.stem)
     text = source.read_text(encoding="utf-8")
     for token, value in {"version": version, "package": package,
                          "archive": f"{package}-{version}.run"}.items():
@@ -37,7 +51,7 @@ def render(source, destination, version):
     title = text.splitlines()[0].lstrip("# ")
     styles = getSampleStyleSheet()
     styles.add(ParagraphStyle("Prose", fontName="Helvetica", fontSize=10,
-                              leading=14, spaceAfter=8, alignment=TA_JUSTIFY,
+                              leading=14, spaceAfter=6, alignment=TA_JUSTIFY,
                               allowWidows=0, allowOrphans=0))
     styles.add(ParagraphStyle("Cell", fontName="Helvetica", fontSize=9, leading=12))
     styles.add(ParagraphStyle("Meta", fontName="Helvetica", fontSize=9, leading=13,
@@ -52,7 +66,7 @@ def render(source, destination, version):
         styles[f"Heading{level}"].keepWithNext = True
     styles["Heading1"].fontSize, styles["Heading1"].leading = 21, 26
     styles["Heading2"].fontSize, styles["Heading2"].leading = 12, 16
-    styles["Heading2"].spaceBefore, styles["Heading2"].spaceAfter = 14, 7
+    styles["Heading2"].spaceBefore, styles["Heading2"].spaceAfter = 12, 6
     styles["Heading3"].fontSize, styles["Heading3"].leading = 10, 14
     story = []
     lines = text.splitlines()
@@ -122,7 +136,7 @@ def render(source, destination, version):
         canvas.setStrokeColor(colors.HexColor("#d8dee4"))
         canvas.setLineWidth(0.5)
         canvas.line(50, 39, A4[0] - 50, 39)
-        canvas.drawString(50, 26, "Pulserver | " + package)
+        canvas.drawString(50, 26, "Pulserver | " + package + " | MIT")
         canvas.drawRightString(A4[0] - 50, 26, str(document.page))
         canvas.restoreState()
 
@@ -138,5 +152,6 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("destination", type=Path)
     parser.add_argument("--version", required=True)
+    parser.add_argument("--package")
     args = parser.parse_args()
-    render(args.source, args.destination, args.version.removeprefix("v"))
+    render(args.source, args.destination, args.version.removeprefix("v"), args.package)

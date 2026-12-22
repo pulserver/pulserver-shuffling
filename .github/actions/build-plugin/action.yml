@@ -39,6 +39,7 @@ runs:
           version="${RELEASE_TAG#v}"
         fi
         python tools/manual_pdf.py docs/manual.md build/manual.pdf --version "$version"
+        python tools/check_manual.py docs/manual.md build/manual.pdf --version "$version"
         python -m build --wheel --outdir dist/wheels
         wheel="$(find dist/wheels -maxdepth 1 -name '*.whl' -print)"
         test "$(printf '%s\n' "$wheel" | wc -l)" -eq 1

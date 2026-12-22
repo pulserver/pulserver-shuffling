@@ -17,6 +17,41 @@ def module(name):
 installer = module("install_plugin")
 builder = module("plugin_release")
 manual = module("manual_pdf")
+examples = module("build_examples")
+
+
+def test_examples_refuse_unknown_parameters_and_missing_plugins():
+    from types import SimpleNamespace
+
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        destination = root / "examples/protocols"
+        destination.mkdir(parents=True)
+        record = {"schema": 1, "name": "demo", "plugin": "demo", "title": "Demo",
+                  "description": "A small volume", "sequence_type": "spin_echo", "parameters": {"unknown": 1}}
+        source = destination / "demo.json"
+        source.write_text(json.dumps(record))
+        config = {"name": "demo", "plugins": [{"name": "demo", "sequence": "demo.py"}]}
+        parameter = SimpleNamespace(value=64, editable=True, mode=SimpleNamespace(value="typein"),
+                                    unit="", options=(), range_min=32, range_max=128)
+        mode = SimpleNamespace(value="3d", editable=False)
+        loader = lambda *args: SimpleNamespace(options={}, listing=lambda: {"nx": parameter, "imaging_mode": mode})
+        try:
+            examples.resolve_examples(root, config, loader)
+        except ValueError as error:
+            assert "not editable" in str(error)
+        else:
+            raise AssertionError("unknown example parameter accepted")
+        record["parameters"] = {"nx": 96}
+        source.write_text(json.dumps(record))
+        assert examples.resolve_examples(root, config, loader)["examples"][0]["wire"]["nx"] == 96
+        source.unlink()
+        try:
+            examples.resolve_examples(root, config, loader)
+        except ValueError as error:
+            assert "each sequence plugin" in str(error)
+        else:
+            raise AssertionError("missing examples accepted")
 
 
 def test_manual_uses_the_bundle_version_and_filename():

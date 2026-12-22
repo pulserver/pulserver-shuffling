@@ -113,11 +113,17 @@ def build(root, wheel, manual, version, commit, output):
                 shutil.copyfile(listing, destination)
         requirements = [line.strip() for line in (root / "requirements-release.txt").read_text().splitlines()
                         if line.strip() and not line.startswith("#")]
+        examples = root / "build/examples.json"
+        if not examples.is_file():
+            raise ValueError("run tools/check_plugins.py to resolve example prescriptions")
+        (payload / "protocols").mkdir(exist_ok=True)
+        shutil.copyfile(examples, payload / "protocols/examples.json")
         manifest = {
             "schema": 1, "name": config["name"], "version": version,
             "commit": commit, "platform": "linux-x86_64",
             "requires_python": ">=3.10", "requirements": requirements,
             "imports": config["imports"], "plugins": plugins,
+            "example_protocols": "protocols/examples.json",
             "tested_environment": {"python": platform.python_version()},
             "validation": "Release CI and package tests; scanner acceptance is site-specific.",
             "files": {},
