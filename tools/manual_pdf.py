@@ -2,6 +2,7 @@
 
 import argparse
 import html
+import json
 import re
 from pathlib import Path
 
@@ -9,9 +10,10 @@ from reportlab.lib import colors
 from reportlab.lib.enums import TA_JUSTIFY
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.platypus import (
     HRFlowable, Paragraph, SimpleDocTemplate, Spacer, Table,
-    TableStyle, Preformatted,
+    TableStyle, Preformatted, KeepTogether,
 )
 
 
@@ -23,18 +25,37 @@ def inline(text):
 
 
 def render(source, destination, version):
+    version = version.removeprefix("v")
+    config = source.parent.parent / "plugin-release.json"
+    package = json.loads(config.read_text(encoding="utf-8"))["name"] if config.is_file() else source.stem
+    text = source.read_text(encoding="utf-8")
+    for token, value in {"version": version, "package": package,
+                         "archive": f"{package}-{version}.run"}.items():
+        text = text.replace("{{" + token + "}}", value)
+    if re.search(r"\{\{[^}]+\}\}", text):
+        raise ValueError("unresolved release field in manual")
+    title = text.splitlines()[0].lstrip("# ")
     styles = getSampleStyleSheet()
-    styles.add(ParagraphStyle("Prose", fontName="Helvetica", fontSize=9.5,
-                              leading=13, spaceAfter=6, alignment=TA_JUSTIFY))
-    styles.add(ParagraphStyle("Cell", fontSize=8, leading=11))
-    styles.add(ParagraphStyle("CodeBlock", fontName="Courier", fontSize=7.5,
-                              leading=11, backColor=colors.HexColor("#f1f5f6"),
-                              borderPadding=8, spaceBefore=5, spaceAfter=12))
+    styles.add(ParagraphStyle("Prose", fontName="Helvetica", fontSize=10,
+                              leading=14, spaceAfter=8, alignment=TA_JUSTIFY,
+                              allowWidows=0, allowOrphans=0))
+    styles.add(ParagraphStyle("Cell", fontName="Helvetica", fontSize=9, leading=12))
+    styles.add(ParagraphStyle("Meta", fontName="Helvetica", fontSize=9, leading=13,
+                              textColor=colors.HexColor("#57606a"), spaceAfter=12))
+    styles.add(ParagraphStyle("CodeBlock", fontName="Courier", fontSize=8.3,
+                              leading=11.5, backColor=colors.HexColor("#f6f8fa"),
+                              borderPadding=8, leftIndent=8, rightIndent=8,
+                              spaceBefore=3, spaceAfter=12))
     for level in (1, 2, 3):
-        styles[f"Heading{level}"].textColor = colors.HexColor("#174d58")
+        styles[f"Heading{level}"].textColor = colors.HexColor("#24292f")
+        styles[f"Heading{level}"].fontName = "Helvetica-Bold"
         styles[f"Heading{level}"].keepWithNext = True
+    styles["Heading1"].fontSize, styles["Heading1"].leading = 21, 26
+    styles["Heading2"].fontSize, styles["Heading2"].leading = 12, 16
+    styles["Heading2"].spaceBefore, styles["Heading2"].spaceAfter = 14, 7
+    styles["Heading3"].fontSize, styles["Heading3"].leading = 10, 14
     story = []
-    lines = source.read_text().splitlines()
+    lines = text.splitlines()
     i = 0
     while i < len(lines):
         line = lines[i]
@@ -45,22 +66,28 @@ def render(source, destination, version):
             code = []
             i += 1
             while i < len(lines) and not lines[i].startswith("```"):
-                # Commands retain explicit continuation lines in the source.
+                if stringWidth(lines[i], "Courier", 8.3) > A4[0] - 116:
+                    raise ValueError(f"manual command is too wide: {lines[i]}")
                 code.append(lines[i])
                 i += 1
-            story.append(Preformatted("\n".join(code), styles["CodeBlock"], maxLineLength=96))
+            if i == len(lines):
+                raise ValueError("unclosed code block in manual")
+            story.append(KeepTogether([Preformatted("\n".join(code), styles["CodeBlock"])]))
         elif line.startswith("|"):
             rows = []
             while i < len(lines) and lines[i].startswith("|"):
                 cells = [x.strip() for x in lines[i].strip().strip("|").split("|")]
                 if not all(re.fullmatch(r"[: -]+", x) for x in cells):
-                    rows.append([Paragraph(inline(x), styles["Cell"]) for x in cells])
+                    rows.append([Paragraph(inline(f"**{x}**" if not rows else x), styles["Cell"]) for x in cells])
                 i += 1
-            table = Table(rows, colWidths=[(A4[0] - 100) / len(rows[0])] * len(rows[0]), repeatRows=1, hAlign="LEFT")
+            count = len(rows[0])
+            fractions = (0.46, 0.54) if count == 2 else ((0.39, 0.36, 0.25) if count == 3 else [1 / count] * count)
+            table = Table(rows, colWidths=[(A4[0] - 100) * f for f in fractions], repeatRows=1, hAlign="LEFT")
             table.setStyle(TableStyle([
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8f1f3")),
-                ("LINEBELOW", (0, 0), (-1, 0), 0.6, colors.HexColor("#82a4aa")),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f6f8fa")),
+                ("LINEBELOW", (0, 0), (-1, 0), 0.6, colors.HexColor("#d8dee4")),
+                ("LINEBELOW", (0, 1), (-1, -1), 0.25, colors.HexColor("#d8dee4")),
                 ("LEFTPADDING", (0, 0), (-1, -1), 7),
                 ("RIGHTPADDING", (0, 0), (-1, -1), 7),
                 ("TOPPADDING", (0, 0), (-1, -1), 5),
@@ -72,8 +99,8 @@ def render(source, destination, version):
             level = min(3, len(line) - len(line.lstrip("#")))
             story.append(Paragraph(inline(line.lstrip("# ")), styles[f"Heading{level}"]))
             if level == 1:
-                story.append(Paragraph(f"Release {html.escape(version)}", styles["Prose"]))
-                story.append(HRFlowable(width="100%", thickness=0.6, color=colors.HexColor("#82a4aa")))
+                story.append(Paragraph(f"Plugin manual | Release {html.escape(version)}", styles["Meta"]))
+                story.extend([HRFlowable(width="100%", thickness=0.8, color=colors.HexColor("#356a57")), Spacer(1, 12)])
         elif line.startswith("- "):
             story.append(Paragraph(inline(line[2:]), styles["Prose"], bulletText="-"))
         else:
@@ -86,14 +113,23 @@ def render(source, destination, version):
     destination.parent.mkdir(parents=True, exist_ok=True)
 
     def footer(canvas, document):
+        canvas.saveState()
         canvas.setFont("Helvetica", 8)
-        canvas.setFillColor(colors.HexColor("#53666b"))
-        canvas.drawString(50, 30, "Pulserver plugin manual")
-        canvas.drawRightString(A4[0] - 50, 30, str(document.page))
+        canvas.setFillColor(colors.HexColor("#57606a"))
+        if document.page > 1:
+            canvas.drawString(50, A4[1] - 29, title)
+            canvas.drawRightString(A4[0] - 50, A4[1] - 29, f"Release {version}")
+        canvas.setStrokeColor(colors.HexColor("#d8dee4"))
+        canvas.setLineWidth(0.5)
+        canvas.line(50, 39, A4[0] - 50, 39)
+        canvas.drawString(50, 26, "Pulserver | " + package)
+        canvas.drawRightString(A4[0] - 50, 26, str(document.page))
+        canvas.restoreState()
 
     document = SimpleDocTemplate(str(destination), pagesize=A4, rightMargin=50,
-                                leftMargin=50, topMargin=42, bottomMargin=48,
-                                title=source.read_text().splitlines()[0].lstrip("# "))
+                                leftMargin=50, topMargin=49, bottomMargin=53,
+                                title=title, author="Pulserver contributors",
+                                subject=f"{package} {version}: installation and use")
     document.build(story, onFirstPage=footer, onLaterPages=footer)
 
 

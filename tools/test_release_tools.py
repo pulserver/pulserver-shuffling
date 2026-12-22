@@ -16,6 +16,39 @@ def module(name):
 
 installer = module("install_plugin")
 builder = module("plugin_release")
+manual = module("manual_pdf")
+
+
+def test_manual_uses_the_bundle_version_and_filename():
+    from pypdf import PdfReader
+
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        (root / "docs").mkdir()
+        (root / "plugin-release.json").write_text(json.dumps({"name": "demo"}))
+        source = root / "docs/manual.md"
+        source.write_text("# Demo plugin\n\n```bash\nbash {{archive}} --index 50\n```\n", encoding="utf-8")
+        destination = root / "manual.pdf"
+        manual.render(source, destination, "v0.0.42")
+        reader = PdfReader(destination)
+        text = "\n".join(page.extract_text() for page in reader.pages)
+        assert "demo-0.0.42.run" in text and "Release 0.0.42" in text
+        assert "{{" not in text and reader.metadata.title == "Demo plugin"
+
+
+def test_manual_refuses_unresolved_fields_and_overwide_commands():
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        source, destination = root / "manual.md", root / "manual.pdf"
+        for content, message in (("# Demo\n\n{{unknown}}\n", "unresolved"),
+                                 ("# Demo\n\n```\n" + "x" * 200 + "\n```\n", "too wide")):
+            source.write_text(content, encoding="utf-8")
+            try:
+                manual.render(source, destination, "0.0.42")
+            except ValueError as error:
+                assert message in str(error)
+            else:
+                raise AssertionError("invalid manual accepted")
 
 
 def fixture(directory):

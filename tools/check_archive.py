@@ -9,6 +9,8 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+from pypdf import PdfReader
+
 
 def check(file):
     header, payload = file.read_bytes().split(b"__PAYLOAD_BELOW__\n", 1)
@@ -17,6 +19,14 @@ def check(file):
         raise ValueError("archive payload checksum differs from its header")
     with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
         manifest = json.load(archive.extractfile("manifest.json"))
+        manual = PdfReader(io.BytesIO(archive.extractfile("manual.pdf").read()))
+        text = "\n".join(page.extract_text() for page in manual.pages)
+        assert 1 <= len(manual.pages) <= 6, "manual must remain a short booklet"
+        assert f"{manifest['name']}-{manifest['version']}.run" in text
+        assert f"Release {manifest['version']}" in text
+        assert "{{" not in text, "unresolved release field in PDF"
+        for plugin in manifest["plugins"]:
+            assert plugin["name"] in text, f"manual omits {plugin['name']}"
         for name, expected in manifest["files"].items():
             if hashlib.sha256(archive.extractfile(name).read()).hexdigest() != expected:
                 raise ValueError(f"archive checksum mismatch: {name}")
