@@ -1,0 +1,78 @@
+name: Plugin release
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/plugin-release.yml"
+      - "tools/**"
+      - "src/**"
+      - "sequences/**"
+      - "recon/**"
+      - "tests/**"
+      - "docs/manual.md"
+      - "pyproject.toml"
+      - "plugin-release.json"
+      - "requirements-release.txt"
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+          cache-dependency-path: requirements-release.txt
+      - name: Install release environment
+        run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install . -r requirements-release.txt pytest build "reportlab>=4,<5" tomli
+      - name: Check packaging and plugin contracts
+        run: |
+          python tools/test_release_tools.py
+          python -m pytest -q tests/test_plugins.py
+          python tools/check_plugins.py
+      - name: Build assets
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="$(python -c 'import tomli; print(tomli.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          if [ -n "$RELEASE_TAG" ]; then
+            version="${RELEASE_TAG#v}"
+          fi
+          python tools/manual_pdf.py docs/manual.md build/manual.pdf --version "$version"
+          python -m build --wheel --outdir dist/wheels
+          wheel="$(find dist/wheels -maxdepth 1 -name '*.whl' -print)"
+          test "$(printf '%s\n' "$wheel" | wc -l)" -eq 1
+          python tools/plugin_release.py --wheel "$wheel" --manual build/manual.pdf \
+            --version "$version" --commit "$(git rev-parse HEAD)" --output dist/release
+          python tools/check_archive.py dist/release/*.run
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-release
+          path: dist/release/
+          if-no-files-found: error
+  publish:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin-release
+          path: dist/release
+      - name: Attach release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$RELEASE_TAG" dist/release/* --repo "$GITHUB_REPOSITORY" --clobber

@@ -1,0 +1,4 @@
+pulserver==0.4.82
+pypulseqpp==0.0.111
+bartorch==0.0.63
+blochsim==0.0.37
