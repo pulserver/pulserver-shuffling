@@ -1,8 +1,8 @@
 # Starting prescriptions
 
 The JSON files in `protocols/` name a sequence plugin, its options and overrides
-in Pulserver protocol-wire units. Standard timing keys and time-valued user
-entries use microseconds. The release build resolves the current defaults and
+in Pulserver protocol-wire units. Standard timing keys use integer microseconds. User entries retain
+their declared console units; for example, PD-FSE peripheral TR uses milliseconds. The release build resolves the current defaults and
 records units for every parameter; it rejects unknown or hidden overrides.
 
 The small matrices are for functional checks. Prescribe the coil, position,
